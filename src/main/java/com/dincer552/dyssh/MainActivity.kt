@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 if (result.resultCode != Activity.RESULT_OK) checkForPlayUpdate()
             }
         }
+        DiagnosticsLog.record(this, "APP_START", "DYSSH başlatıldı.")
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -112,7 +113,8 @@ class MainActivity : ComponentActivity() {
                     },
                     playUpdateAvailable = playUpdateAvailable,
                     playUpdateStatus = playUpdateStatus,
-                    onPlayUpdate = ::startPlayUpdate
+                    onPlayUpdate = ::startPlayUpdate,
+                    onSendLogs = ::sendLogsToVm
                 )
             }
         }
@@ -125,6 +127,19 @@ class MainActivity : ComponentActivity() {
         playUpdateManager.appUpdateInfo.addOnSuccessListener { info ->
             if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
                 launchImmediateUpdate(info)
+            }
+        }
+    }
+
+    private fun sendLogsToVm() {
+        DiagnosticsLog.record(this, "VM_LOG_SEND_START", "Kullanıcı DYSSH loglarını VM'ye göndermeyi başlattı.")
+        VmLogSender.send(this, DiagnosticsLog.exportJson(this)) { result ->
+            result.onSuccess { count ->
+                DiagnosticsLog.record(this, "VM_LOG_SEND_SUCCESS", "VM'ye $count olay gönderildi.")
+                Toast.makeText(this, "Loglar VM'ye gönderildi ($count olay).", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                DiagnosticsLog.record(this, "VM_LOG_SEND_ERROR", error.message ?: "VM'ye log gönderilemedi.", "ERROR", error)
+                Toast.makeText(this, "Log gönderilemedi: ${error.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -163,7 +178,8 @@ private fun MainScreen(
     onConnect: (SshServerProfile) -> Unit,
     playUpdateAvailable: Boolean,
     playUpdateStatus: String,
-    onPlayUpdate: () -> Unit
+    onPlayUpdate: () -> Unit,
+    onSendLogs: () -> Unit
 ) {
     val context = LocalContext.current
     val store = remember { SshServerProfileStore(context) }
@@ -300,6 +316,7 @@ private fun MainScreen(
                     Text("Sunucularınız", color = AppMuted, fontSize = 12.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onSendLogs) { Text("VM LOG", fontSize = 10.sp, color = AppGreen) }
                     TextButton(onClick = { context.startActivity(Intent(context, AzureCostActivity::class.java)) }) { Text("MALİYET", fontSize = 10.sp) }
                     TextButton(onClick = { showSettings = true }) { Text("AYARLAR", fontSize = 10.sp) }
                     OutlinedButton(onClick = { editingProfile = null; showEditor = true }) { Text("+ SUNUCU", fontSize = 10.sp) }
