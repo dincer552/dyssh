@@ -46,6 +46,7 @@ class SshConnectionManager(context: Context) {
         profile: SshServerProfile,
         callback: SshCallback
     ) {
+        DiagnosticsLog.record(appContext, "SSH_CONNECT_START", "SSH bağlantısı başlatıldı: ${profile.username}@${profile.host}:${profile.port}")
         callback.onConnecting()
         executor.execute {
             var privateKey: ByteArray? = null
@@ -53,7 +54,7 @@ class SshConnectionManager(context: Context) {
                 closed.set(false)
                 check(!connected.get()) { "An SSH session is already active." }
 
-                callback.onDiagnostic("[SSH] JSch hazırlanıyor")
+                reportDiagnostic(callback, "[SSH] JSch hazırlanıyor")
                 val jsch = JSch()
                 if (profile.authenticationMethod == AuthenticationMethod.PRIVATE_KEY) {
                     privateKey = secureStorage.loadPrivateKey(profile.id)
@@ -138,9 +139,11 @@ class SshConnectionManager(context: Context) {
                 channel.connect(Constants.CONNECT_TIMEOUT_MS)
                 callback.onDiagnostic("[PTY] Uzak shell hazır")
                 connected.set(true)
+                DiagnosticsLog.record(appContext, "SSH_CONNECTED", "SSH/PTY bağlantısı hazır: ${profile.host}")
                 callback.onConnected()
             } catch (e: Exception) {
                 disconnectInternal()
+                DiagnosticsLog.record(appContext, "SSH_CONNECT_ERROR", safeMessage(e), "ERROR", e)
                 callback.onError(safeMessage(e))
             } finally {
                 privateKey?.fill(0)
@@ -280,8 +283,10 @@ class SshConnectionManager(context: Context) {
                     "Uzak komut başarısız (kod $exitCode)" +
                         if (stderr.isBlank()) "" else ": ${safeMessage(IOException(stderr))}"
                 }
+                DiagnosticsLog.record(appContext, "SSH_COMMAND_SUCCESS", "SSH komutu tamamlandı; outputBytes=${stdout.toByteArray().size}")
                 callback(Result.success(stdout))
             } catch (error: Exception) {
+                DiagnosticsLog.record(appContext, "SSH_COMMAND_ERROR", safeMessage(error), "ERROR", error)
                 callback(Result.failure(IOException(safeMessage(error), error)))
             } finally {
                 try { channel?.disconnect() } catch (_: Exception) {}
@@ -298,9 +303,16 @@ class SshConnectionManager(context: Context) {
     }
 
     fun disconnect() {
+        DiagnosticsLog.record(appContext, "SSH_DISCONNECT", "SSH bağlantısı kapatılıyor")
         closed.set(true)
         disconnectInternal()
         executor.shutdownNow()
+    }
+
+    private fun reportDiagnostic(callback: SshCallback, message: String) {
+        val severity = if (message.contains("error", true) || message.contains("failed", true) || message.contains("timeout", true)) "WARN" else "INFO"
+        DiagnosticsLog.record(appContext, "SSH_DIAGNOSTIC", message, severity)
+        callback.onDiagnostic(message)
     }
 
     @Synchronized
