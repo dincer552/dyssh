@@ -3,6 +3,7 @@ package com.dincer552.dyssh.ssh
 import android.content.Context
 import android.net.Uri
 import com.dincer552.dyssh.Constants
+import com.dincer552.dyssh.DiagnosticsLog
 import com.dincer552.dyssh.cloudflare.CloudflareTunnelManager
 import com.dincer552.dyssh.security.SecureKeyStorage
 import com.jcraft.jsch.ChannelExec
