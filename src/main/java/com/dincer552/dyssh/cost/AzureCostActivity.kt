@@ -242,7 +242,9 @@ internal object AzureCostTimeframes {
         val previousMonth = java.time.YearMonth.from(today).minusMonths(1)
         val from = previousMonth.atDay(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
         val to = previousMonth.atEndOfMonth().atTime(23, 59, 59).atZone(java.time.ZoneOffset.UTC).toInstant()
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
+        val formatter = java.time.format.DateTimeFormatter
+            .ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
+            .withZone(java.time.ZoneOffset.UTC)
         return formatter.format(from) to formatter.format(to)
     }
 }
