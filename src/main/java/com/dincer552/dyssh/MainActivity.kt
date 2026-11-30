@@ -2,13 +2,8 @@ package com.dincer552.dyssh
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.DownloadManager
-import android.content.ClipData
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import com.dincer552.dyssh.cost.AzureCostActivity
 import androidx.activity.ComponentActivity
@@ -39,7 +34,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,10 +60,7 @@ import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.UpdateAvailability
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val AppBackground = Color(0xFF080D12)
 private val AppPanel = Color(0xFF121B24)
@@ -189,48 +180,9 @@ private fun MainScreen(
     var showEditor by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<SshServerProfile?>(null) }
     var keyProfileId by remember { mutableStateOf<String?>(null) }
-    var githubUpdate by remember { mutableStateOf<ReleaseUpdate?>(null) }
-    var githubUpdateStatus by remember { mutableStateOf("Güncelleme kontrol ediliyor…") }
-    var updateError by remember { mutableStateOf<String?>(null) }
-    var downloadId by remember { mutableStateOf<Long?>(null) }
-    var downloadPercent by remember { mutableIntStateOf(0) }
-    var pendingInstallUri by remember { mutableStateOf<Uri?>(null) }
-    var isCheckingUpdate by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    val displayPreferences = remember { context.getSharedPreferences("terminal_display", android.content.Context.MODE_PRIVATE) }
-    var selectedTerminalFontSize by remember { mutableFloatStateOf(displayPreferences.getFloat("font_size", 24f).coerceIn(12f, 40f)) }
-    val updateScope = rememberCoroutineScope()
-    val checkGitHubUpdates: () -> Unit = {
-        if (!BuildConfig.DEBUG && !BuildConfig.PLAY_DISTRIBUTION && !isCheckingUpdate) {
-            isCheckingUpdate = true
-            updateError = null
-            updateScope.launch {
-                try {
-                    githubUpdate = AppUpdateManager.checkForUpdate()
-                    githubUpdateStatus = if (githubUpdate == null) "G\u00FCncel" else "Yeni s\u00FCr\u00FCm ${githubUpdate?.versionName} mevcut"
-                } catch (error: Exception) {
-                    githubUpdateStatus = "G\u00FCncelleme kontrol edilemedi"
-                    updateError = error.message ?: "A\u011F hatas\u0131"
-                } finally {
-                    isCheckingUpdate = false
-                }
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
         store.migrateLegacyInstallIfNeeded()
         profiles = store.all()
-    }
-
-    val installPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        val uri = pendingInstallUri
-        if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            context.packageManager.canRequestPackageInstalls()
-        ) openApkInstaller(context, uri)
-        else if (uri != null) updateError = "APK kurulum izni verilmedi."
     }
 
     val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -245,81 +197,41 @@ private fun MainScreen(
         keyProfileId = null
     }
 
-    LaunchedEffect(Unit) {
-        if (!BuildConfig.DEBUG && !BuildConfig.PLAY_DISTRIBUTION) {
-            isCheckingUpdate = true
-            try {
-                githubUpdate = AppUpdateManager.checkForUpdate()
-                githubUpdateStatus = if (githubUpdate == null) "Uygulama güncel" else "Yeni sürüm ${githubUpdate?.versionName}"
-                updateError = null
-            } catch (error: Exception) {
-                githubUpdateStatus = "Güncelleme kontrol edilemedi"
-                updateError = error.message ?: "Ağ bağlantısı hatası"
-            }
-            isCheckingUpdate = false
-        }
-    }
-
-    LaunchedEffect(downloadId) {
-        val id = downloadId ?: return@LaunchedEffect
-        while (true) {
-            val snapshot = withContext(Dispatchers.IO) { AppUpdateManager.getDownloadSnapshot(context, id) }
-            if (snapshot == null) {
-                updateError = "İndirme durumu okunamadı."
-                downloadId = null
-                break
-            }
-            downloadPercent = snapshot.progressPercent
-            when (snapshot.status) {
-                DownloadManager.STATUS_SUCCESSFUL -> {
-                    val uri = withContext(Dispatchers.IO) { AppUpdateManager.getDownloadedUri(context, id) }
-                    val update = githubUpdate
-                    downloadId = null
-                    if (uri == null || update == null) {
-                        updateError = "İndirilen APK veya sürüm bilgisi bulunamadı."
-                    } else {
-                        val verification = withContext(Dispatchers.IO) {
-                            AppUpdateManager.verifyDownloadedApk(context, uri, update)
-                        }
-                        if (verification.isFailure) {
-                            updateError = verification.exceptionOrNull()?.message
-                                ?: "İndirilen APK doğrulanamadı."
-                        } else {
-                            pendingInstallUri = uri
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                                !context.packageManager.canRequestPackageInstalls()
-                            ) installPermissionLauncher.launch(
-                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                            ) else openApkInstaller(context, uri)
-                        }
-                    }
-                    break
-                }
-                DownloadManager.STATUS_FAILED -> {
-                    updateError = "APK indirilemedi. Bağlantıyı kontrol edip tekrar deneyin."
-                    downloadId = null
-                    break
-                }
-                else -> delay(500)
-            }
-        }
-    }
-
     Surface(Modifier.fillMaxSize(), color = AppBackground) {
         Column(
             Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("DYSSH", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("Sunucularınız", color = AppMuted, fontSize = 12.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onSendLogs) { Text("VM LOG", fontSize = 10.sp, color = AppGreen) }
-                    TextButton(onClick = { context.startActivity(Intent(context, AzureCostActivity::class.java)) }) { Text("MALİYET", fontSize = 10.sp) }
-                    TextButton(onClick = { showSettings = true }) { Text("AYARLAR", fontSize = 10.sp) }
-                    OutlinedButton(onClick = { editingProfile = null; showEditor = true }) { Text("+ SUNUCU", fontSize = 10.sp) }
+                OutlinedButton(
+                    onClick = { editingProfile = null; showEditor = true },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text("+ SUNUCU", fontSize = 10.sp, maxLines = 1)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onSendLogs, modifier = Modifier.weight(1f)) {
+                    Text("VM LOG", fontSize = 10.sp, maxLines = 1, color = AppGreen)
+                }
+                TextButton(
+                    onClick = { context.startActivity(Intent(context, AzureCostActivity::class.java)) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("MALİYET", fontSize = 10.sp, maxLines = 1) }
+                TextButton(onClick = { showSettings = true }, modifier = Modifier.weight(1f)) {
+                    Text("AYARLAR", fontSize = 10.sp, maxLines = 1)
                 }
             }
 
@@ -388,53 +300,17 @@ private fun MainScreen(
                     }
                 }
             }
-            if (!BuildConfig.PLAY_DISTRIBUTION) {
-                OutlinedButton(
-                    onClick = checkGitHubUpdates,
-                    enabled = !BuildConfig.DEBUG && !isCheckingUpdate && downloadId == null,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        when {
-                            BuildConfig.DEBUG -> "Release APK required for updates"
-                            isCheckingUpdate -> "G\u00FCncellemeler kontrol ediliyor..."
-                            else -> "G\u00FCncellemeleri kontrol et"
-                        }
-                    )
-                }
+            val updateStatus = when {
+                BuildConfig.PLAY_DISTRIBUTION -> playUpdateStatus
+                BuildConfig.DEBUG -> "Geliştirici sürümü"
+                else -> "My Store üzerinden güncellenir"
             }
-            val updateStatus = if (BuildConfig.PLAY_DISTRIBUTION) playUpdateStatus else githubUpdateStatus
             Text("${BuildConfig.VERSION_NAME} • $updateStatus", color = AppMuted, fontSize = 10.sp)
             if (BuildConfig.PLAY_DISTRIBUTION && playUpdateAvailable) {
-                OutlinedButton(onClick = onPlayUpdate, modifier = Modifier.fillMaxWidth()) { Text("PLAY STORE'DAN GÜNCELLE") }
-            } else if (!BuildConfig.DEBUG && !BuildConfig.PLAY_DISTRIBUTION && githubUpdate != null && downloadId == null) {
-                OutlinedButton(
-                    onClick = {
-                        updateError = null
-                        downloadId = AppUpdateManager.enqueueDownload(context, githubUpdate!!)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("İMZALI APK'Yİ GÜNCELLE • ${githubUpdate!!.versionName}") }
-            } else if (!BuildConfig.DEBUG && !BuildConfig.PLAY_DISTRIBUTION && updateError != null && downloadId == null) {
-                OutlinedButton(
-                    onClick = checkGitHubUpdates,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("GÜNCELLEMEYİ TEKRAR DENE") }
-            }
-            if (downloadId != null) {
-                LinearProgressIndicator({ downloadPercent / 100f }, Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = {
-                        downloadId?.let { id ->
-                            AppUpdateManager.cancelDownload(context, id)
-                            downloadId = null
-                            downloadPercent = 0
-                            updateError = "Güncelleme indirmesi iptal edildi."
-                        }
-                    }) { Text("İNDİRMEYİ İPTAL ET", fontSize = 10.sp) }
+                OutlinedButton(onClick = onPlayUpdate, modifier = Modifier.fillMaxWidth()) {
+                    Text("PLAY STORE'DAN GÜNCELLE")
                 }
             }
-            updateError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 11.sp) }
             Text("Parolalar ve profiller cihazda şifreli saklanır. Private key GitHub'a gönderilmez.", color = AppMuted, fontSize = 10.sp)
         }
     }
@@ -616,35 +492,3 @@ private fun ProfileEditor(
     )
 }
 
-private fun openApkInstaller(context: android.content.Context, apkUri: Uri) {
-    val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-        setDataAndType(apkUri, "application/vnd.android.package-archive")
-        clipData = ClipData.newUri(context.contentResolver, "DYSSH update", apkUri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-    }
-    try {
-        context.startActivity(intent)
-    } catch (_: android.content.ActivityNotFoundException) {
-        val fallback = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            clipData = ClipData.newUri(context.contentResolver, "DYSSH update", apkUri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        try {
-            context.startActivity(fallback)
-        } catch (error: Exception) {
-            Toast.makeText(
-                context,
-                error.message ?: "Android APK kurulum ekranı açılamadı.",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    } catch (error: Exception) {
-        Toast.makeText(
-            context,
-            error.message ?: "Android APK kurulum ekranı açılamadı.",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-}
