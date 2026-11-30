@@ -30,6 +30,11 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.time.YearMonth
+import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 private val CostBg = Color(0xFF080D12)
 private val CostPanel = Color(0xFF121B24)
@@ -45,7 +50,8 @@ private data class AzureAccount(
     val msalAccountId: String = "",
     val msalUsername: String = ""
 )
-private data class CostData(val currency: String, val currentMonth: Double, val previousMonth: Double)
+private data class MonthlyCost(val month: YearMonth, val amount: Double)
+private data class CostData(val currency: String, val monthlyCosts: List<MonthlyCost>)
 
 class AzureCostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,6 +71,8 @@ private fun CostScreen() {
     var status by remember { mutableStateOf("Azure hesabı ekleyin.") }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<CostData?>(null) }
+    var selectedMonth by remember { mutableStateOf<YearMonth?>(null) }
+    var monthMenuExpanded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val selected = accounts.firstOrNull { it.id == selectedId }
 
@@ -98,6 +106,7 @@ private fun CostScreen() {
                     AzureApi.getSummary(authenticated, auth.accessToken)
                 }
                 result = summary
+                selectedMonth = summary.monthlyCosts.firstOrNull()?.month
                 status = "Azure Cost Management verisi alındı."
             } catch (e: Exception) {
                 error = e.message ?: "Microsoft/Azure bağlantı hatası."
@@ -130,7 +139,8 @@ private fun CostScreen() {
                     msalUsername = auth.username
                 ))
                 result = summary
-                status = "Maliyet güncellendi."
+                selectedMonth = summary.monthlyCosts.firstOrNull()?.month
+                status = "Son 3 ayın ve bu ayın maliyeti güncellendi."
             } catch (e: Exception) {
                 error = e.message ?: "Maliyet alınamadı."
                 if (error.orEmpty().contains("interaction_required", ignoreCase = true) ||
@@ -183,14 +193,33 @@ private fun CostScreen() {
                 }
             }
             result?.let { d ->
+                val activeMonth = d.monthlyCosts.firstOrNull { it.month == selectedMonth } ?: d.monthlyCosts.firstOrNull()
                 Card(colors = CardDefaults.cardColors(containerColor = CostPanel), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("BU AYIN MEVCUT MALİYETİ", color = CostMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(money(d.currentMonth, d.currency), color = CostGreen, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                        Text("AYLIK AZURE MALİYETİ", color = CostMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Box {
+                            OutlinedButton(onClick = { monthMenuExpanded = true }, enabled = d.monthlyCosts.isNotEmpty()) {
+                                Text(activeMonth?.month?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("tr", "TR"))) ?: "Ay seç")
+                            }
+                            DropdownMenu(expanded = monthMenuExpanded, onDismissRequest = { monthMenuExpanded = false }) {
+                                d.monthlyCosts.forEach { monthly ->
+                                    DropdownMenuItem(
+                                        text = { Text(monthly.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("tr", "TR")))) },
+                                        onClick = { selectedMonth = monthly.month; monthMenuExpanded = false }
+                                    )
+                                }
+                            }
+                        }
+                        Text(activeMonth?.let { money(it.amount, d.currency) } ?: "—", color = CostGreen, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                         Divider(color = Color(0xFF293541))
-                        Text("GEÇEN AYIN MALİYETİ", color = CostMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(money(d.previousMonth, d.currency), color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Tutarlar seçtiğin VM ve eklediğin kaynakların Azure maliyet kayıtlarıdır. Faturaya yansıyan kesin borç, vergi ve ödeme düzeltmeleri nedeniyle farklı olabilir.", color = CostMuted, fontSize = 10.sp)
+                        Text("SON 3 AY + BU AY", color = CostMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        d.monthlyCosts.forEach { monthly ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(monthly.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("tr", "TR"))), color = if (monthly.month == activeMonth?.month) CostGreen else CostMuted, fontSize = 11.sp)
+                                Text(money(monthly.amount, d.currency), color = if (monthly.month == activeMonth?.month) CostGreen else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Text("Tutarlar seçtiğin VM ve eklediğin kaynakların Azure maliyet kayıtlarıdır. İçinde bulunulan ayın tutarı ay sonuna kadar değişebilir. Faturaya yansıyan kesin borç, vergi ve ödeme düzeltmeleri nedeniyle farklı olabilir.", color = CostMuted, fontSize = 10.sp)
                     }
                 }
             }
@@ -238,27 +267,38 @@ private fun AccountEditor(initial: AzureAccount?, dismiss: () -> Unit, save: (Az
 }
 
 internal object AzureCostTimeframes {
-    fun previousMonthRange(today: java.time.LocalDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC)): Pair<String, String> {
-        val previousMonth = java.time.YearMonth.from(today).minusMonths(1)
-        val from = previousMonth.atDay(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
-        val to = previousMonth.atEndOfMonth().atTime(23, 59, 59).atZone(java.time.ZoneOffset.UTC).toInstant()
-        val formatter = java.time.format.DateTimeFormatter
-            .ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
-            .withZone(java.time.ZoneOffset.UTC)
+    private val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
+        .withZone(ZoneOffset.UTC)
+
+    fun lastFourMonths(today: LocalDate = LocalDate.now(ZoneOffset.UTC)): List<YearMonth> {
+        val current = YearMonth.from(today)
+        return (0L..3L).map { current.minusMonths(it) }
+    }
+
+    fun monthRange(month: YearMonth, now: Instant = Instant.now()): Pair<String, String> {
+        val from = month.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val currentMonth = YearMonth.from(now.atZone(ZoneOffset.UTC).toLocalDate())
+        val to = if (month == currentMonth) now else {
+            month.atEndOfMonth().atTime(23, 59, 59).atZone(ZoneOffset.UTC).toInstant()
+        }
         return formatter.format(from) to formatter.format(to)
+    }
+
+    fun previousMonthRange(today: LocalDate = LocalDate.now(ZoneOffset.UTC)): Pair<String, String> {
+        val previousMonth = YearMonth.from(today).minusMonths(1)
+        return monthRange(previousMonth, today.atStartOfDay(ZoneOffset.UTC).toInstant())
     }
 }
 
 private object AzureApi {
     fun getSummary(a: AzureAccount, accessToken: String): CostData {
-        val current = queryCost(a, accessToken, "MonthToDate")
-        val previousPeriod = AzureCostTimeframes.previousMonthRange()
-        val previous = queryCost(
-            a, accessToken, "Custom",
-            previousPeriod.first, previousPeriod.second
-        )
-        val currency = current.second.ifBlank { previous.second }
-        return CostData(currency, current.first, previous.first)
+        val monthlyCosts = AzureCostTimeframes.lastFourMonths().map { month ->
+            val period = AzureCostTimeframes.monthRange(month)
+            val total = queryCost(a, accessToken, "Custom", period.first, period.second)
+            MonthlyCost(month, total.first)
+        }
+        val currency = ""
+        return CostData(currency, monthlyCosts)
     }
 
     private fun queryCost(
