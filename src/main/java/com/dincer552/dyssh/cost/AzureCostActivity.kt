@@ -292,12 +292,12 @@ internal object AzureCostTimeframes {
 
 private object AzureApi {
     fun getSummary(a: AzureAccount, accessToken: String): CostData {
-        val monthlyCosts = AzureCostTimeframes.lastFourMonths().map { month ->
+        val monthlyResults = AzureCostTimeframes.lastFourMonths().map { month ->
             val period = AzureCostTimeframes.monthRange(month)
-            val total = queryCost(a, accessToken, "Custom", period.first, period.second)
-            MonthlyCost(month, total.first)
+            month to queryCost(a, accessToken, "Custom", period.first, period.second)
         }
-        val currency = ""
+        val currency = monthlyResults.firstOrNull { it.second.second.isNotBlank() }?.second?.second.orEmpty()
+        val monthlyCosts = monthlyResults.map { (month, total) -> MonthlyCost(month, total.first) }
         return CostData(currency, monthlyCosts)
     }
 
