@@ -180,6 +180,13 @@ private fun MainScreen(
     var showEditor by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<SshServerProfile?>(null) }
     var keyProfileId by remember { mutableStateOf<String?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    val displayPreferences = remember {
+        context.getSharedPreferences("terminal_display", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedTerminalFontSize by remember {
+        mutableFloatStateOf(displayPreferences.getFloat("font_size", 24f).coerceIn(12f, 40f))
+    }
     LaunchedEffect(Unit) {
         store.migrateLegacyInstallIfNeeded()
         profiles = store.all()
