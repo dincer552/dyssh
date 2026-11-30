@@ -93,17 +93,30 @@ internal class AzureMsalAuth(context: Context) {
                 override fun onCreated(application: IMultipleAccountPublicClientApplication) {
                     application.getAccounts(object : IPublicClientApplication.LoadAccountsCallback {
                         override fun onTaskCompleted(accounts: List<IAccount>) {
+                            // The account ID captured from the interactive MSAL result is the
+                            // strongest stable key. Do not require tenantId on this match:
+                            // MSAL may expose a tenant/account representation that differs
+                            // from the authority string used to start the request.
                             val account = accounts.firstOrNull {
-                                it.getId() == accountId &&
-                                    it.getTenantId().equals(tenantId, ignoreCase = true)
+                                accountId.isNotBlank() && it.getId() == accountId
                             } ?: accounts.firstOrNull {
-                                username.isNotBlank() &&
-                                    it.getUsername().equals(username, ignoreCase = true) &&
-                                    it.getTenantId().equals(tenantId, ignoreCase = true)
-                            }
+                                it.getTenantId().equals(tenantId, ignoreCase = true) &&
+                                    username.isNotBlank() &&
+                                    !username.equals("Missing from the token response", ignoreCase = true) &&
+                                    it.getUsername().equals(username, ignoreCase = true)
+                            } ?: accounts.filter {
+                                it.getTenantId().equals(tenantId, ignoreCase = true)
+                            }.singleOrNull()
+
                             if (account == null) {
+                                val tenantAccountCount = accounts.count {
+                                    it.getTenantId().equals(tenantId, ignoreCase = true)
+                                }
                                 if (continuation.isActive) continuation.resumeWithException(
-                                    IllegalStateException("Bu Azure hesabının MSAL oturumu bulunamadı. Yeniden bağlan.")
+                                    IllegalStateException(
+                                        "MSAL hesabı önbellekte eşleştirilemedi (hesap sayısı: ${accounts.size}, bu tenant: $tenantAccountCount). " +
+                                            "Microsoft ile yeniden bağlan; sorun sürerse hesap/tenant tanı kayıtlarını gönder."
+                                    )
                                 )
                                 return
                             }
@@ -156,7 +169,15 @@ internal class AzureMsalAuth(context: Context) {
             ?: throw IllegalStateException("Microsoft token yanıtında hesap bilgisi bulunamadı.")
         val token = result.accessToken
         if (token.isBlank()) throw IllegalStateException("Microsoft boş erişim belirteci döndürdü.")
-        return AzureMsalToken(token, account.id, account.username, account.tenantId)
+        // MSAL can return this placeholder when the identity response has no
+        // preferred_username claim. It is not a usable account name and must not
+        // be used as an account-cache lookup key or displayed to the user.
+        val username = account.username
+            .takeUnless {
+                it.isBlank() || it.equals("Missing from the token response", ignoreCase = true)
+            }
+            .orEmpty()
+        return AzureMsalToken(token, account.id, username, account.tenantId)
     }
 
     private fun authority(tenantId: String): String {
