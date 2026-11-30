@@ -165,9 +165,13 @@ private fun CostScreen() {
             Card(colors = CardDefaults.cardColors(containerColor = CostPanel)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(status, color = Color.White, fontSize = 12.sp)
-                    if (a.msalUsername.isNotBlank()) {
-                        Text("Microsoft hesabı: " + a.msalUsername, color = CostMuted, fontSize = 11.sp)
-                    }
+                    val accountLabel = a.msalUsername
+                        .takeUnless { it.isBlank() || it.equals("Missing from the token response", ignoreCase = true) }
+                    Text(
+                        accountLabel?.let { "Microsoft hesabı: " + it } ?: "Microsoft hesabı bağlı",
+                        color = CostMuted,
+                        fontSize = 11.sp
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { connect(a) }, enabled = !busy) {
                             Text(if (a.msalAccountId.isBlank()) "MICROSOFT İLE BAĞLAN" else "HESABI DEĞİŞTİR")
@@ -233,20 +237,48 @@ private fun AccountEditor(initial: AzureAccount?, dismiss: () -> Unit, save: (Az
         dismissButton = { TextButton(onClick = dismiss) { Text("İPTAL") } }, containerColor = CostPanel)
 }
 
+internal object AzureCostTimeframes {
+    fun previousMonthRange(today: java.time.LocalDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC)): Pair<String, String> {
+        val previousMonth = java.time.YearMonth.from(today).minusMonths(1)
+        val from = previousMonth.atDay(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()
+        val to = previousMonth.atEndOfMonth().atTime(23, 59, 59).atZone(java.time.ZoneOffset.UTC).toInstant()
+        val formatter = java.time.format.DateTimeFormatter
+            .ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
+            .withZone(java.time.ZoneOffset.UTC)
+        return formatter.format(from) to formatter.format(to)
+    }
+}
+
 private object AzureApi {
     fun getSummary(a: AzureAccount, accessToken: String): CostData {
         val current = queryCost(a, accessToken, "MonthToDate")
-        val previous = queryCost(a, accessToken, "TheLastMonth")
+        val previousPeriod = AzureCostTimeframes.previousMonthRange()
+        val previous = queryCost(
+            a, accessToken, "Custom",
+            previousPeriod.first, previousPeriod.second
+        )
         val currency = current.second.ifBlank { previous.second }
         return CostData(currency, current.first, previous.first)
     }
 
-    private fun queryCost(a: AzureAccount, bearer: String, timeframe: String): Pair<Double, String> {
+    private fun queryCost(
+        a: AzureAccount,
+        bearer: String,
+        timeframe: String,
+        from: String? = null,
+        to: String? = null
+    ): Pair<Double, String> {
         val filter = JSONObject().put("dimensions", JSONObject().put("name", "ResourceId").put("operator", "In").put("values", JSONArray(a.resourceIds)))
         val body = JSONObject().put("type", "ActualCost").put("timeframe", timeframe)
-            .put("dataset", JSONObject()
-                .put("aggregation", JSONObject().put("totalCost", JSONObject().put("name", "PreTaxCost").put("function", "Sum")))
-                .put("filter", filter))
+        if (timeframe == "Custom") {
+            require(!from.isNullOrBlank() && !to.isNullOrBlank()) {
+                "Özel Azure maliyet dönemi için başlangıç ve bitiş tarihi gerekli."
+            }
+            body.put("timePeriod", JSONObject().put("from", from).put("to", to))
+        }
+        body.put("dataset", JSONObject()
+            .put("aggregation", JSONObject().put("totalCost", JSONObject().put("name", "PreTaxCost").put("function", "Sum")))
+            .put("filter", filter))
         val c = URL("https://management.azure.com/subscriptions/" + a.subscription + "/providers/Microsoft.CostManagement/query?api-version=2023-11-01").openConnection() as HttpURLConnection
         c.requestMethod = "POST"
         c.connectTimeout = 15000
