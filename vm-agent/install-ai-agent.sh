@@ -124,8 +124,6 @@ UMask=0077
 NoNewPrivileges=false
 PrivateTmp=true
 ProtectHome=false
-ProtectSystem=full
-ReadWritePaths=$DATA_DIR /home/$LOGIN_USER /opt
 MemoryMax=320M
 CPUQuota=70%
 
