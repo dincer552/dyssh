@@ -74,7 +74,7 @@ class AiAgentController(
         manager?.executeCommand("python3 /opt/dyssh-ai/agent.py cancel --id $id") { result ->
             handler.post {
                 result.onSuccess { add("Sistem: İptal isteği VM'ye gönderildi.") }
-                    .onFailure { add("İptal hatası: \${it.message}") }
+                    .onFailure { add("İptal hatası: ${it.message}") }
             }
         }
     }
@@ -97,23 +97,23 @@ class AiAgentController(
                     runCatching { JSONObject(output.trim()) }.onSuccess { data ->
                         val id = data.optString("id")
                         if (id.isBlank()) {
-                            add("Görev kuyruğa alınamadı: \${data.optString("error", output.take(300))}")
+                            add("Görev kuyruğa alınamadı: ${data.optString("error", output.take(300))}")
                             update("Gönderim hatası", false)
                         } else {
                             jobId = id
                             cursor = 0
                             prefs.edit().putString("job_id", id).putInt("cursor", 0).apply()
-                            add("VM: Görev alındı · \${id.take(8)}")
+                            add("VM: Görev alındı · ${id.take(8)}")
                             update("Kuyrukta…", true, id)
                             polling = true
                             handler.post(pollTask)
                         }
                     }.onFailure {
-                        add("VM yanıtı okunamadı: \${output.take(400)}")
+                        add("VM yanıtı okunamadı: ${output.take(400)}")
                         update("Yanıt hatası", false)
                     }
                 }.onFailure {
-                    add("SSH gönderim hatası: \${it.message}")
+                    add("SSH gönderim hatası: ${it.message}")
                     update("Bağlantı hatası", false)
                 }
             }
@@ -135,10 +135,10 @@ class AiAgentController(
                             val message = item.optString("message")
                             when (type) {
                                 "thinking" -> update(message, true, id)
-                                "command" -> add("ÇALIŞTIRILIYOR: \${message.take(180)}")
-                                "command_result" -> add("SONUÇ: \${message.takeLast(1200)}")
-                                "assistant", "complete" -> add("AI: \${message.take(3000)}")
-                                "error" -> add("HATA: \${message.take(1200)}")
+                                "command" -> add("ÇALIŞTIRILIYOR: ${message.take(180)}")
+                                "command_result" -> add("SONUÇ: ${message.takeLast(1200)}")
+                                "assistant", "complete" -> add("AI: ${message.take(3000)}")
+                                "error" -> add("HATA: ${message.take(1200)}")
                                 "file" -> add("DOSYA: $message")
                                 "status" -> add("VM: $message")
                             }
@@ -149,9 +149,9 @@ class AiAgentController(
                         val reply = job.optString("reply", "")
                         when (state) {
                             "queued" -> update("Kuyrukta…", true, id)
-                            "running" -> update("Çalışıyor · adım \${job.optInt("step")}", true, id)
+                            "running" -> update("Çalışıyor · adım ${job.optInt("step")}", true, id)
                             "completed" -> {
-                                if (reply.isNotBlank() && snapshot.lines.none { it.contains(reply.take(80)) }) add("AI: \${reply.take(4000)}")
+                                if (reply.isNotBlank() && snapshot.lines.none { it.contains(reply.take(80)) }) add("AI: ${reply.take(4000)}")
                                 polling = false
                                 update("Tamamlandı", false, id)
                             }
@@ -162,12 +162,13 @@ class AiAgentController(
                             }
                             else -> update("Görev durumu: $state", true, id)
                         }
+                        if (polling) schedulePoll()
                     }.onFailure {
-                        add("VM durum yanıtı okunamadı: \${output.take(250)}")
+                        add("VM durum yanıtı okunamadı: ${output.take(250)}")
                         schedulePoll()
                     }
                 }.onFailure {
-                    add("SSH durum bağlantısı: \${it.message}")
+                    add("SSH durum bağlantısı: ${it.message}")
                     schedulePoll()
                 }
             }
@@ -229,7 +230,7 @@ class AiAgentController(
         handler.post {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.onFailure { add("Cloudflare girişi açılamadı: \${it.message}") }
+            }.onFailure { add("Cloudflare girişi açılamadı: ${it.message}") }
         }
     }
 
