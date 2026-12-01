@@ -13,6 +13,11 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -413,7 +418,21 @@ private fun AiCommandPanel(
     onSend: (SshServerProfile?, String) -> Unit,
     onCancel: () -> Unit
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val aiPrefs = remember {
+        context.getSharedPreferences("dyssh_ai", android.content.Context.MODE_PRIVATE)
+    }
     var prompt by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    var answerFontSize by remember {
+        mutableFloatStateOf(aiPrefs.getFloat("answer_font_size", 15f).coerceIn(12f, 28f))
+    }
+    val latestAnswer = snapshot.lines.lastOrNull {
+        it.startsWith("AI:") || it.startsWith("SONUÇ:") || it.startsWith("HATA:")
+    }
+    val fullHistory = snapshot.lines.joinToString("\n")
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = AppPanel),
@@ -483,21 +502,164 @@ private fun AiCommandPanel(
             }
             if (snapshot.lines.isNotEmpty()) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 105.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 116.dp)
+                        .clickable { expanded = true }
+                        .padding(vertical = 3.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    snapshot.lines.takeLast(5).forEach { line ->
-                        Text(
-                            line,
-                            color = if (line.startsWith("HATA")) Color(0xFFFF8A80) else AppMuted,
-                            fontSize = 9.sp,
-                            lineHeight = 12.sp
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SON YANIT · Büyütmek için dokun", color = AppGreen, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Text("⛶", color = AppGreen, fontSize = 16.sp)
                     }
+                    Text(
+                        latestAnswer ?: snapshot.lines.takeLast(3).joinToString("\n"),
+                        color = if (latestAnswer?.startsWith("HATA") == true) Color(0xFFFF8A80) else AppMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 5
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val text = latestAnswer ?: snapshot.lines.takeLast(1).joinToString("\n")
+                            clipboard.setText(AnnotatedString(text))
+                            Toast.makeText(context, "Son yanıt kopyalandı.", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 5.dp)
+                    ) { Text("SON YANITI KOPYALA", fontSize = 9.sp) }
+                    OutlinedButton(
+                        onClick = { expanded = true },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 5.dp)
+                    ) { Text("TAM EKRAN", fontSize = 9.sp) }
                 }
             }
             if (profile == null) {
                 Text("Emir göndermek için önce bir SSH sunucusu ekle.", color = AppMuted, fontSize = 9.sp)
+            }
+        }
+    }
+
+    if (expanded) {
+        Dialog(
+            onDismissRequest = { expanded = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().systemBarsPadding(),
+                color = AppBackground
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("AI YANITLARI", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(snapshot.status, color = AppMuted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { expanded = false }) { Text("KAPAT") }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Yazı: ${answerFontSize.toInt()} sp", color = AppGreen, fontSize = 11.sp)
+                        TextButton(onClick = {
+                            answerFontSize = (answerFontSize - 1f).coerceAtLeast(12f)
+                            aiPrefs.edit().putFloat("answer_font_size", answerFontSize).apply()
+                        }) { Text("A−") }
+                        Slider(
+                            value = answerFontSize,
+                            onValueChange = {
+                                answerFontSize = it
+                                aiPrefs.edit().putFloat("answer_font_size", it).apply()
+                            },
+                            valueRange = 12f..28f,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            answerFontSize = (answerFontSize + 1f).coerceAtMost(28f)
+                            aiPrefs.edit().putFloat("answer_font_size", answerFontSize).apply()
+                        }) { Text("A+") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val text = latestAnswer ?: snapshot.lines.takeLast(1).joinToString("\n")
+                                clipboard.setText(AnnotatedString(text))
+                                Toast.makeText(context, "Son yanıt kopyalandı.", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("SON YANITI KOPYALA", fontSize = 10.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(fullHistory))
+                                Toast.makeText(context, "Tüm konuşma kopyalandı.", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("TÜMÜNÜ KOPYALA", fontSize = 10.sp) }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        items(snapshot.lines) { line ->
+                            Text(
+                                line,
+                                color = when {
+                                    line.startsWith("HATA") -> Color(0xFFFF8A80)
+                                    line.startsWith("AI:") -> Color.White
+                                    line.startsWith("SEN:") -> AppGreen
+                                    else -> AppMuted
+                                },
+                                fontSize = answerFontSize.sp,
+                                lineHeight = (answerFontSize * 1.35f).sp
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = prompt,
+                        onValueChange = { prompt = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("VM'ye yeni komut yaz…") },
+                        minLines = 2,
+                        maxLines = 4,
+                        enabled = !snapshot.busy,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (snapshot.busy) {
+                            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("İŞLEMİ İPTAL ET") }
+                        } else {
+                            Button(
+                                onClick = {
+                                    onSend(profile, prompt)
+                                    prompt = ""
+                                },
+                                enabled = profile != null && prompt.isNotBlank(),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("KOMUTU GÖNDER") }
+                        }
+                        OutlinedButton(onClick = { expanded = false }) { Text("KAPAT") }
+                    }
+                }
             }
         }
     }
