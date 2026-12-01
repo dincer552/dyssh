@@ -64,13 +64,14 @@ PY
   [[ -n "$MODEL_FROM_SOURCE" ]] && NVIDIA_MODEL="$MODEL_FROM_SOURCE"
 fi
 
-if [[ -z "$NVIDIA_KEY" ]]; then
-  if [[ ! -r /dev/tty ]]; then
-    echo "NVIDIA API anahtarı bulunamadı ve etkileşimli terminal yok."
-    exit 1
-  fi
-  read -r -s -p "NVIDIA API key (gizli): " NVIDIA_KEY </dev/tty
+if [[ -r /dev/tty ]]; then
+  read -r -s -p "Yeni NVIDIA API key (Enter = mevcut ayarı koru): " NEW_NVIDIA_KEY </dev/tty
   echo
+  if [[ -n "$NEW_NVIDIA_KEY" ]]; then NVIDIA_KEY="$NEW_NVIDIA_KEY"; fi
+fi
+if [[ -z "$NVIDIA_KEY" ]]; then
+  echo "NVIDIA API anahtarı bulunamadı. Kurulum durduruldu."
+  exit 1
 fi
 if [[ ! "$NVIDIA_KEY" =~ ^nvapi-[A-Za-z0-9_-]+$ ]]; then
   echo "NVIDIA API anahtar biçimi geçersiz. Panelden yeni anahtar oluşturup tekrar dene."
