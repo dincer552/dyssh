@@ -136,6 +136,7 @@ class AiAgentController(
                             when (type) {
                                 "thinking" -> update(message, true, id)
                                 "command" -> add("ÇALIŞTIRILIYOR: ${message.take(180)}")
+                                "command_output" -> add(message.takeLast(1000))
                                 "command_result" -> add("SONUÇ: ${message.takeLast(1200)}")
                                 "assistant", "complete" -> add("AI: ${message.take(3000)}")
                                 "error" -> add("HATA: ${message.take(1200)}")
