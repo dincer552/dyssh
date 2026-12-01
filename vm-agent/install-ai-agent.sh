@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 REPO="dincer552/dyssh"
-BRANCH="feature/autonomous-vm-ai-agent"
+BRANCH="main"
 RAW="https://raw.githubusercontent.com/${REPO}/${BRANCH}/vm-agent"
 APP_DIR="/opt/dyssh-ai"
 DATA_DIR="/var/lib/dyssh-ai"
