@@ -3,12 +3,12 @@ set -Eeuo pipefail
 
 REPO="dincer552/dyssh"
 BRANCH="feature/autonomous-vm-ai-agent"
-RAW="https://raw.githubusercontent.com/\${REPO}/\${BRANCH}/vm-agent"
+RAW="https://raw.githubusercontent.com/${REPO}/${BRANCH}/vm-agent"
 APP_DIR="/opt/dyssh-ai"
 DATA_DIR="/var/lib/dyssh-ai"
 CONFIG_DIR="/etc/dyssh-ai"
 SERVICE="/etc/systemd/system/dyssh-ai-agent.service"
-LOGIN_USER="\${SUDO_USER:-azureuser}"
+LOGIN_USER="${SUDO_USER:-azureuser}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Bu kurulum sudo ile çalıştırılmalı."
