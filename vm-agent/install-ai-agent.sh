@@ -94,13 +94,14 @@ os.chmod(p, 0o640)
 PY
 unset NVIDIA_KEY DYSSH_NVIDIA_KEY DYSSH_NVIDIA_MODEL
 
-echo "[3/5] Otomatik VM yönetim yetkisi hazırlanıyor..."
-# The agent runs as the existing SSH login user, not as root.
-# Passwordless sudo is required for unattended system administration tasks.
+echo "[3/5] Agent yetkileri güvenli biçimde ayarlanıyor..."
+# Do not grant the AI agent unrestricted passwordless sudo.
+# It runs as the SSH user and can manage that user's files and processes.
+# Privileged system changes must be explicitly approved and run by the administrator.
 SUDOERS="/etc/sudoers.d/dyssh-ai-agent"
-printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$LOGIN_USER" > "$SUDOERS"
-chmod 440 "$SUDOERS"
-visudo -cf "$SUDOERS" >/dev/null
+if [[ -f "$SUDOERS" ]]; then
+  rm -f "$SUDOERS"
+fi
 chown root:"$LOGIN_GROUP" "$CONFIG_DIR/agent.env"
 
 echo "[4/5] systemd servisi kuruluyor..."
