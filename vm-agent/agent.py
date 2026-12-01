@@ -242,8 +242,23 @@ def execute_tool(name: str, args: dict, job_id: str) -> str:
         proc = subprocess.Popen(
             ["/bin/bash", "-lc", command],
             cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, errors="replace", env=env, start_new_session=True
+            env=env, start_new_session=True
         )
+        # Drain continuously so verbose build commands cannot fill the pipe and deadlock.
+        captured = bytearray()
+        capture_limit = MAX_OUTPUT * 4
+        def drain_output():
+            if proc.stdout is None:
+                return
+            while True:
+                chunk = proc.stdout.read(4096)
+                if not chunk:
+                    break
+                captured.extend(chunk)
+                if len(captured) > capture_limit:
+                    del captured[:len(captured) - capture_limit]
+        reader = threading.Thread(target=drain_output, name="dyssh-agent-output", daemon=True)
+        reader.start()
         started = time.monotonic()
         try:
             while proc.poll() is None:
@@ -256,10 +271,11 @@ def execute_tool(name: str, args: dict, job_id: str) -> str:
                     proc.kill()
                     raise TimeoutError(f"Komut {timeout} saniyede tamamlanmadı.")
                 time.sleep(0.25)
-            output = proc.stdout.read() if proc.stdout else ""
         finally:
             if proc.poll() is None:
                 proc.kill()
+            reader.join(timeout=3)
+        output = captured.decode("utf-8", errors="replace")
         output = redact(output)
         code = proc.returncode
         event(job_id, f"Komut tamamlandı (exit={code}).\n{output[-2500:]}", "command_result" if code == 0 else "error")
@@ -384,7 +400,8 @@ def run_agent(job: dict) -> None:
             name = function.get("name")
             call_id = call.get("id", "")
             try:
-                args = json.loads(function.get("arguments") or "{}")
+                raw_args = function.get("arguments") or "{}"
+                args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args)
                 if not isinstance(args, dict):
                     raise ValueError("Araç argümanları JSON nesnesi olmalı.")
                 result = execute_tool(name, args, job_id)
