@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+REPO="dincer552/dyssh"
+BRANCH="feature/autonomous-vm-ai-agent"
+RAW="https://raw.githubusercontent.com/\${REPO}/\${BRANCH}/vm-agent"
+APP_DIR="/opt/dyssh-ai"
+DATA_DIR="/var/lib/dyssh-ai"
+CONFIG_DIR="/etc/dyssh-ai"
+SERVICE="/etc/systemd/system/dyssh-ai-agent.service"
+LOGIN_USER="\${SUDO_USER:-azureuser}"
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Bu kurulum sudo ile çalıştırılmalı."
+  exit 1
+fi
+if ! id "$LOGIN_USER" >/dev/null 2>&1; then
+  echo "Kullanıcı bulunamadı: $LOGIN_USER"
+  exit 1
+fi
+if ! command -v curl >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y curl
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y python3
+fi
+
+echo "=== DYSSH AI Agent kurulumu ==="
+install -d -m 755 "$APP_DIR"
+install -d -m 750 -o "$LOGIN_USER" -g "$LOGIN_USER" "$DATA_DIR"
+install -d -m 750 -o root -g "$LOGIN_USER" "$CONFIG_DIR"
+
+echo "[1/5] Agent indiriliyor..."
+curl -fsSL "$RAW/agent.py" -o "$APP_DIR/agent.py"
+chmod 755 "$APP_DIR/agent.py"
+python3 -m py_compile "$APP_DIR/agent.py"
+
+echo "[2/5] NVIDIA ayarları hazırlanıyor..."
+SOURCE_CONFIG="/etc/ai-developer/agent.env"
+NVIDIA_KEY=""
+NVIDIA_MODEL="private/nvidia/nemotron-3.5-super-120b-a12b"
+if [[ -f "$SOURCE_CONFIG" ]]; then
+  NVIDIA_KEY="$(python3 - "$SOURCE_CONFIG" <<'PY'
+import sys
+from pathlib import Path
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if line.startswith("NVIDIA_API_KEY="):
+        print(line.split("=", 1)[1].strip().strip('"').strip("'"))
+        break
+PY
+)"
+  MODEL_FROM_SOURCE="$(python3 - "$SOURCE_CONFIG" <<'PY'
+import sys
+from pathlib import Path
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if line.startswith("NVIDIA_MODEL="):
+        print(line.split("=", 1)[1].strip().strip('"').strip("'"))
+        break
+PY
+)"
+  [[ -n "$MODEL_FROM_SOURCE" ]] && NVIDIA_MODEL="$MODEL_FROM_SOURCE"
+fi
+
+if [[ -z "$NVIDIA_KEY" ]]; then
+  if [[ ! -r /dev/tty ]]; then
+    echo "NVIDIA API anahtarı bulunamadı ve etkileşimli terminal yok."
+    exit 1
+  fi
+  read -r -s -p "NVIDIA API key (gizli): " NVIDIA_KEY </dev/tty
+  echo
+fi
+if [[ ! "$NVIDIA_KEY" =~ ^nvapi-[A-Za-z0-9_-]+$ ]]; then
+  echo "NVIDIA API anahtar biçimi geçersiz. Panelden yeni anahtar oluşturup tekrar dene."
+  unset NVIDIA_KEY
+  exit 1
+fi
+
+export DYSSH_NVIDIA_KEY="$NVIDIA_KEY" DYSSH_NVIDIA_MODEL="$NVIDIA_MODEL"
+python3 - "$CONFIG_DIR/agent.env" <<'PY'
+import os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+lines = [
+    "NVIDIA_API_KEY=" + os.environ["DYSSH_NVIDIA_KEY"],
+    "NVIDIA_MODEL=" + os.environ["DYSSH_NVIDIA_MODEL"],
+    "NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1",
+]
+p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+os.chmod(p, 0o640)
+PY
+unset NVIDIA_KEY DYSSH_NVIDIA_KEY DYSSH_NVIDIA_MODEL
+
+echo "[3/5] Otomatik VM yönetim yetkisi hazırlanıyor..."
+# The agent runs as the existing SSH login user, not as root.
+# Passwordless sudo is required for unattended system administration tasks.
+SUDOERS="/etc/sudoers.d/dyssh-ai-agent"
+printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$LOGIN_USER" > "$SUDOERS"
+chmod 440 "$SUDOERS"
+visudo -cf "$SUDOERS" >/dev/null
+chown root:"$LOGIN_USER" "$CONFIG_DIR/agent.env"
+
+echo "[4/5] systemd servisi kuruluyor..."
+cat > "$SERVICE" <<EOF
+[Unit]
+Description=DYSSH Autonomous NVIDIA VM Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$LOGIN_USER
+Group=$LOGIN_USER
+WorkingDirectory=/home/$LOGIN_USER
+Environment=DYSSH_AI_DATA=$DATA_DIR
+Environment=DYSSH_AI_CONFIG=$CONFIG_DIR/agent.env
+Environment=DYSSH_AI_MAX_STEPS=18
+Environment=DYSSH_AI_COMMAND_TIMEOUT=240
+ExecStart=/usr/bin/python3 $APP_DIR/agent.py
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectHome=false
+ProtectSystem=full
+ReadWritePaths=$DATA_DIR /home/$LOGIN_USER /opt
+MemoryMax=320M
+CPUQuota=70%
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable dyssh-ai-agent.service
+systemctl restart dyssh-ai-agent.service
+
+echo "[5/5] Kurulum kontrol ediliyor..."
+sleep 2
+if ! systemctl is-active --quiet dyssh-ai-agent.service; then
+  systemctl status dyssh-ai-agent.service --no-pager || true
+  journalctl -u dyssh-ai-agent.service -n 40 --no-pager || true
+  exit 1
+fi
+
+echo
+echo "DYSSH AI Agent kuruldu."
+echo "Servis: $(systemctl is-active dyssh-ai-agent.service)"
+echo "Çalışan kullanıcı: $LOGIN_USER"
+echo "Ağ portu açılmadı; agent yalnızca VM dosya kuyruğunu kullanıyor."
+echo "Görev dizini: $DATA_DIR/jobs"
+echo "Model: $NVIDIA_MODEL"
+echo
+echo "Sonraki adım: DYSSH uygulamasını bu servisin görev kuyruğuna bağlamak."
+systemctl --no-pager --full status dyssh-ai-agent.service | sed -n '1,12p'
