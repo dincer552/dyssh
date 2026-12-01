@@ -279,7 +279,8 @@ private fun MainScreen(
                 profile = profiles.firstOrNull(),
                 snapshot = aiSnapshot,
                 onSend = { server, prompt -> aiController.send(server, prompt) },
-                onCancel = { aiController.cancel() }
+                onCancel = { aiController.cancel() },
+                onClear = { aiController.clearHistory() }
             )
 
             LazyColumn(
@@ -416,7 +417,8 @@ private fun AiCommandPanel(
     profile: SshServerProfile?,
     snapshot: AiAgentController.Snapshot,
     onSend: (SshServerProfile?, String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onClear: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -548,6 +550,8 @@ private fun AiCommandPanel(
         }
     }
 
+    var showClearConfirmation by remember { mutableStateOf(false) }
+
     if (expanded) {
         Dialog(
             onDismissRequest = { expanded = false },
@@ -570,7 +574,12 @@ private fun AiCommandPanel(
                             Text("AI YANITLARI", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text(snapshot.status, color = AppMuted, fontSize = 11.sp)
                         }
-                        TextButton(onClick = { expanded = false }) { Text("KAPAT") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { showClearConfirmation = true }, enabled = snapshot.lines.isNotEmpty()) {
+                                Text("TEMİZLE", color = Color(0xFFFF8A80))
+                            }
+                            TextButton(onClick = { expanded = false }) { Text("KAPAT") }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -662,6 +671,24 @@ private fun AiCommandPanel(
                 }
             }
         }
+    }
+
+    if (showClearConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmation = false },
+            title = { Text("Konuşma temizlensin mi?") },
+            text = { Text("AI penceresindeki kayıtlı konuşma geçmişi silinecek. VM'de devam eden görev iptal edilmeyecek.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClear()
+                    showClearConfirmation = false
+                }) { Text("TEMİZLE", color = Color(0xFFFF8A80)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmation = false }) { Text("VAZGEÇ") }
+            },
+            containerColor = AppPanel
+        )
     }
 }
 
