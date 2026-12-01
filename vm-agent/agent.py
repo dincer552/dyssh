@@ -250,6 +250,7 @@ def execute_tool(name: str, args: dict, job_id: str) -> str:
         def drain_output():
             if proc.stdout is None:
                 return
+            pending_text = ""
             while True:
                 chunk = proc.stdout.read(4096)
                 if not chunk:
@@ -257,6 +258,12 @@ def execute_tool(name: str, args: dict, job_id: str) -> str:
                 captured.extend(chunk)
                 if len(captured) > capture_limit:
                     del captured[:len(captured) - capture_limit]
+                pending_text += chunk.decode("utf-8", errors="replace")
+                if len(pending_text) >= 1400:
+                    event(job_id, "Komut çıktısı:\\n" + pending_text[-1400:], "command_output")
+                    pending_text = ""
+            if pending_text.strip():
+                event(job_id, "Komut çıktısı:\\n" + pending_text[-1400:], "command_output")
         reader = threading.Thread(target=drain_output, name="dyssh-agent-output", daemon=True)
         reader.start()
         started = time.monotonic()
@@ -384,11 +391,7 @@ def run_agent(job: dict) -> None:
         if not tool_calls:
             # Nemotron variants may return reasoning_content separately from content.
             if not isinstance(content, str) or not content.strip():
-                reasoning = response.get("reasoning_content") or response.get("reasoning")
-                if isinstance(reasoning, str) and reasoning.strip():
-                    content = "İşlem tamamlandı. " + reasoning[-4000:]
-                else:
-                    content = "Model boş yanıt döndürdü. Son araç çıktıları ve görev günlüklerini kontrol edin."
+                content = "Görev tamamlandı ancak model görünür bir özet metni döndürmedi. İşlem adımları ve komut çıktıları yukarıdaki günlükte mevcut."
             job["status"] = "completed"
             job["reply"] = redact(str(content))
             job["finished_at"] = now()
