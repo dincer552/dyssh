@@ -176,6 +176,17 @@ private fun MainScreen(
     val store = remember { SshServerProfileStore(context) }
     val keyManager = remember { SshKeyImportManager(context.applicationContext) }
     var profiles by remember { mutableStateOf(store.all()) }
+    var aiSnapshot by remember { mutableStateOf(AiAgentController.Snapshot()) }
+    val aiController = remember {
+        AiAgentController(context) { next -> aiSnapshot = next }
+    }
+    LaunchedEffect(profiles.firstOrNull()?.id) {
+        aiController.resume(profiles.firstOrNull())
+        aiSnapshot = aiController.snapshot()
+    }
+    DisposableEffect(aiController) {
+        onDispose { aiController.close() }
+    }
     var editingProfile by remember { mutableStateOf<SshServerProfile?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<SshServerProfile?>(null) }
@@ -258,6 +269,13 @@ private fun MainScreen(
             ) {
                 Text("VM DURUMU  •  CPU / RAM / DİSK", color = AppGreen)
             }
+
+            AiCommandPanel(
+                profile = profiles.firstOrNull(),
+                snapshot = aiSnapshot,
+                onSend = { server, prompt -> aiController.send(server, prompt) },
+                onCancel = { aiController.cancel() }
+            )
 
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -385,6 +403,103 @@ private fun MainScreen(
             },
             dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("İptal") } }
         )
+    }
+}
+
+@Composable
+private fun AiCommandPanel(
+    profile: SshServerProfile?,
+    snapshot: AiAgentController.Snapshot,
+    onSend: (SshServerProfile?, String) -> Unit,
+    onCancel: () -> Unit
+) {
+    var prompt by remember { mutableStateOf("") }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = AppPanel),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("AI VM YÖNETİCİSİ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("NVIDIA Nemotron · SSH üzerinden doğrudan işlem", color = AppMuted, fontSize = 9.sp)
+                }
+                Text(
+                    if (snapshot.busy) "● ÇALIŞIYOR" else "● HAZIR",
+                    color = if (snapshot.busy) Color(0xFFFFC56D) else AppGreen,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            OutlinedTextField(
+                value = prompt,
+                onValueChange = { prompt = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text("Örn. VM'yi kontrol et, servis hatalarını bul ve düzelt…", fontSize = 11.sp)
+                },
+                minLines = 2,
+                maxLines = 3,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                enabled = !snapshot.busy,
+                shape = RoundedCornerShape(10.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    snapshot.status,
+                    modifier = Modifier.weight(1f),
+                    color = if (snapshot.busy) Color(0xFFFFC56D) else AppMuted,
+                    fontSize = 10.sp,
+                    maxLines = 2
+                )
+                if (snapshot.busy) {
+                    OutlinedButton(onClick = onCancel, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
+                        Text("İPTAL", fontSize = 9.sp)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            onSend(profile, prompt)
+                            prompt = ""
+                        },
+                        enabled = profile != null && prompt.isNotBlank(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text("GÖNDER  ➜", fontSize = 10.sp)
+                    }
+                }
+            }
+            if (snapshot.lines.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 105.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    snapshot.lines.takeLast(5).forEach { line ->
+                        Text(
+                            line,
+                            color = if (line.startsWith("HATA")) Color(0xFFFF8A80) else AppMuted,
+                            fontSize = 9.sp,
+                            lineHeight = 12.sp
+                        )
+                    }
+                }
+            }
+            if (profile == null) {
+                Text("Emir göndermek için önce bir SSH sunucusu ekle.", color = AppMuted, fontSize = 9.sp)
+            }
+        }
     }
 }
 

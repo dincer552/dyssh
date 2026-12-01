@@ -1,0 +1,25 @@
+name: DYSSH VM Agent Validation
+
+on:
+  push:
+    branches: ["feature/autonomous-vm-ai-agent"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-vm-agent:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Python agent
+        run: |
+          python -m py_compile vm-agent/agent.py vm-agent/test_agent.py
+          python -m unittest discover -s vm-agent -p 'test_*.py' -v
+      - name: Validate installer shell syntax
+        run: bash -n vm-agent/install-ai-agent.sh
