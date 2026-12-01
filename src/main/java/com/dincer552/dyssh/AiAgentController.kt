@@ -180,6 +180,11 @@ class AiAgentController(
         if (polling) handler.postDelayed(pollTask, 3500)
     }
 
+    fun clearHistory() {
+        prefs.edit().remove("history").apply()
+        update(lines = emptyList())
+    }
+
     private fun add(line: String) {
         val lines = (snapshot.lines + line).takeLast(60)
         val json = JSONArray()
