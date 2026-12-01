@@ -9,6 +9,7 @@ DATA_DIR="/var/lib/dyssh-ai"
 CONFIG_DIR="/etc/dyssh-ai"
 SERVICE="/etc/systemd/system/dyssh-ai-agent.service"
 LOGIN_USER="${SUDO_USER:-azureuser}"
+LOGIN_GROUP="$(id -gn "$LOGIN_USER" 2>/dev/null || echo "$LOGIN_USER")"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Bu kurulum sudo ile çalıştırılmalı."
@@ -29,8 +30,8 @@ fi
 
 echo "=== DYSSH AI Agent kurulumu ==="
 install -d -m 755 "$APP_DIR"
-install -d -m 750 -o "$LOGIN_USER" -g "$LOGIN_USER" "$DATA_DIR"
-install -d -m 750 -o root -g "$LOGIN_USER" "$CONFIG_DIR"
+install -d -m 750 -o "$LOGIN_USER" -g "$LOGIN_GROUP" "$DATA_DIR"
+install -d -m 750 -o root -g "$LOGIN_GROUP" "$CONFIG_DIR"
 
 echo "[1/5] Agent indiriliyor..."
 curl -fsSL "$RAW/agent.py" -o "$APP_DIR/agent.py"
@@ -99,7 +100,7 @@ SUDOERS="/etc/sudoers.d/dyssh-ai-agent"
 printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$LOGIN_USER" > "$SUDOERS"
 chmod 440 "$SUDOERS"
 visudo -cf "$SUDOERS" >/dev/null
-chown root:"$LOGIN_USER" "$CONFIG_DIR/agent.env"
+chown root:"$LOGIN_GROUP" "$CONFIG_DIR/agent.env"
 
 echo "[4/5] systemd servisi kuruluyor..."
 cat > "$SERVICE" <<EOF
@@ -111,7 +112,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=$LOGIN_USER
-Group=$LOGIN_USER
+Group=$LOGIN_GROUP
 WorkingDirectory=/home/$LOGIN_USER
 Environment=DYSSH_AI_DATA=$DATA_DIR
 Environment=DYSSH_AI_CONFIG=$CONFIG_DIR/agent.env
@@ -124,8 +125,6 @@ UMask=0077
 NoNewPrivileges=false
 PrivateTmp=true
 ProtectHome=false
-MemoryMax=320M
-CPUQuota=70%
 
 [Install]
 WantedBy=multi-user.target
