@@ -2,7 +2,7 @@ name: DYSSH VM Agent Validation
 
 on:
   push:
-    branches: ["feature/autonomous-vm-ai-agent"]
+    branches: ["main", "feature/autonomous-vm-ai-agent"]
   pull_request:
     branches: ["main"]
 
