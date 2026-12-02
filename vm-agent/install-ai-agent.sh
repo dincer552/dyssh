@@ -118,7 +118,6 @@ Group=$LOGIN_GROUP
 WorkingDirectory=/home/$LOGIN_USER
 Environment=DYSSH_AI_DATA=$DATA_DIR
 Environment=DYSSH_AI_CONFIG=$CONFIG_DIR/agent.env
-Environment=DYSSH_AI_MAX_STEPS=18
 Environment=DYSSH_AI_COMMAND_TIMEOUT=240
 ExecStart=/usr/bin/python3 $APP_DIR/agent.py
 Restart=always
