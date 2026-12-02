@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Sign and publish a DYSSH release only after explicit approval"
+        required: true
+        default: false
+        type: boolean
 
 # Validation receives read-only repository access. Only the main-only release job
 # receives the OIDC capability and release write permission.
@@ -138,7 +144,7 @@ jobs:
           retention-days: 14
 
       - name: Upload unsigned release APK for main-only signer job
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
         uses: actions/upload-artifact@v4
         with:
           name: dyssh-release-validation-${{ env.APP_VERSION_NAME }}
