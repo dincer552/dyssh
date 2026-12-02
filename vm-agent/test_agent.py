@@ -27,7 +27,9 @@ class AgentSafetyTests(unittest.TestCase):
 
     def test_blocks_destructive_commands(self):
         for command in ("sudo mkfs.ext4 /dev/sda", "sudo wipefs -a /dev/sda",
-                        "sudo rm -rf /", "sudo dd if=/dev/zero of=/dev/sda"):
+                        "sudo rm -rf /", "sudo dd if=/dev/zero of=/dev/sda",
+                        "git reset --hard", "git clean -fdx",
+                        "git push origin main --force", "terraform destroy"):
             with self.subTest(command=command):
                 with self.assertRaises(PermissionError):
                     agent.check_command(command)
@@ -87,6 +89,94 @@ class AgentSafetyTests(unittest.TestCase):
                 self.assertIn("tamamlandı", saved["reply"])
             finally:
                 agent.JOBS, agent.EVENTS = old_jobs, old_events
+
+
+
+    def test_progress_is_persisted_and_visible(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old_jobs, old_events = agent.JOBS, agent.EVENTS
+            try:
+                agent.JOBS = root / "jobs"
+                agent.EVENTS = root / "events"
+                created = agent.submit("VM sorunlarını incele")
+                job = agent.read_job(created["id"])
+                result = json.loads(agent.execute_tool(
+                    "report_progress",
+                    {"stage": "investigating", "message": "Servis logları inceleniyor",
+                     "plan": ["Servis durumunu kontrol et", "Logları incele", "Düzeltmeyi doğrula"]},
+                    created["id"], job
+                ))
+                self.assertTrue(result["ok"])
+                saved = agent.read_job(created["id"])
+                self.assertEqual(saved["phase"], "investigating")
+                self.assertEqual(len(saved["plan"]), 3)
+                self.assertEqual(agent.status(created["id"])["events"][-1]["type"], "progress")
+            finally:
+                agent.JOBS, agent.EVENTS = old_jobs, old_events
+
+    def test_context_compaction_preserves_original_request_and_recent_tool_exchange(self):
+        messages = [
+            {"role": "system", "content": "SYSTEM"},
+            {"role": "user", "content": "ORIGINAL REQUEST"}
+        ]
+        for index in range(20):
+            messages.append({
+                "role": "assistant",
+                "tool_calls": [{
+                    "id": f"call-{index}",
+                    "function": {"name": "read_file", "arguments": "{}"}
+                }]
+            })
+            messages.append({
+                "role": "tool", "tool_call_id": f"call-{index}",
+                "content": "evidence-" + ("x" * 5000)
+            })
+        compacted = agent.compact_messages(messages)
+        self.assertEqual(compacted[0]["content"], "SYSTEM")
+        self.assertEqual(compacted[1]["content"], "ORIGINAL REQUEST")
+        self.assertTrue(compacted[2]["content"].startswith("Historical task context summary"))
+        self.assertLess(len(compacted), len(messages))
+        self.assertEqual(compacted[-1]["role"], "tool")
+        self.assertEqual(compacted[-2]["role"], "assistant")
+
+    def test_empty_model_reply_is_not_marked_completed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old_jobs, old_events = agent.JOBS, agent.EVENTS
+            try:
+                agent.JOBS = root / "jobs"
+                agent.EVENTS = root / "events"
+                job_id = "22345678-1234-5678-1234-567812345678"
+                job = {"id": job_id, "status": "queued", "step": 0,
+                       "cancel_requested": False, "reply": "", "plan": []}
+                with patch.object(agent, "load_config", return_value={}), \
+                     patch.object(agent, "cancelled", return_value=False), \
+                     patch.object(agent, "nvidia_call", return_value={"content": "", "tool_calls": []}):
+                    agent.run_agent(job)
+                saved = agent.read_job(job_id)
+                self.assertEqual(saved["status"], "failed")
+                self.assertIn("boş yanıt", saved["reply"])
+            finally:
+                agent.JOBS, agent.EVENTS = old_jobs, old_events
+
+    def test_nvidia_retries_transient_rate_limit(self):
+        import io
+        error = __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+            "https://example.invalid", 429, "rate limited", None, io.BytesIO(b"rate limit")
+        )
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, exc_type, exc, tb):
+                return False
+            def read(self, size=-1):
+                return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+        with patch.object(agent, "urlopen", side_effect=[error, FakeResponse()]) as request, \
+             patch.object(agent.time, "sleep"):
+            message = agent.nvidia_call([], {"NVIDIA_API_KEY": "nvapi-test", "NVIDIA_MODEL": "test-model"})
+        self.assertEqual(message["content"], "ok")
+        self.assertEqual(request.call_count, 2)
 
 
 
