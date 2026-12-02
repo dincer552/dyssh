@@ -31,6 +31,7 @@ MAX_RECENT_MESSAGES = 10
 MAX_TOOL_CALLS_PER_RESPONSE = 4
 NVIDIA_MAX_RETRIES = max(1, min(6, int(os.environ.get("DYSSH_AI_MODEL_RETRIES", "4"))))
 MAX_IDENTICAL_MUTATIONS = 3
+MAX_IDENTICAL_READS = 5
 MODEL_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 STOP = threading.Event()
 ACTIVE = None
@@ -547,7 +548,7 @@ def run_agent(job: dict) -> None:
     event(job_id, job["progress"], "progress")
 
     step = 0
-    mutation_repeats: dict[str, int] = {}
+    repeated_tool_calls: dict[str, int] = {}
     while True:
         if cancelled(job_id):
             job["status"] = "cancelled"
@@ -612,17 +613,18 @@ def run_agent(job: dict) -> None:
                 if not isinstance(args, dict):
                     raise ValueError("Araç argümanları JSON nesnesi olmalı.")
 
-                if name in {"run_command", "write_file"}:
+                if name in {"run_command", "write_file", "read_file", "list_directory"}:
                     fingerprint = json.dumps(
                         {"name": name, "args": args},
                         sort_keys=True,
                         ensure_ascii=False
                     )
-                    mutation_repeats[fingerprint] = mutation_repeats.get(fingerprint, 0) + 1
-                    if mutation_repeats[fingerprint] > MAX_IDENTICAL_MUTATIONS:
+                    repeated_tool_calls[fingerprint] = repeated_tool_calls.get(fingerprint, 0) + 1
+                    threshold = MAX_IDENTICAL_MUTATIONS if name in {"run_command", "write_file"} else MAX_IDENTICAL_READS
+                    if repeated_tool_calls[fingerprint] > threshold:
                         raise RuntimeError(
-                            "Aynı değişiklik/komut 3 kez denendi. Döngü engellendi; "
-                            "çıktıyı analiz edip farklı bir çözüm seç."
+                            "Aynı araç çağrısı tekrar sınırına ulaştı. İlerlemen için farklı "
+                            "bir komut, farklı kanıt veya yeni bir çözüm yolu seç."
                         )
 
                 result = execute_tool(name, args, job_id, job)
