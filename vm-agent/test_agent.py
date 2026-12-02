@@ -180,5 +180,42 @@ class AgentSafetyTests(unittest.TestCase):
 
 
 
+    def test_repeated_read_tool_loop_is_interrupted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old_jobs, old_events = agent.JOBS, agent.EVENTS
+            try:
+                agent.JOBS = root / "jobs"
+                agent.EVENTS = root / "events"
+                job_id = "32345678-1234-5678-1234-567812345678"
+                job = {"id": job_id, "status": "queued", "step": 0,
+                       "prompt": "Aynı dosyayı tekrar tekrar okuma döngüsünü durdur",
+                       "cancel_requested": False, "reply": "", "plan": []}
+                responses = []
+                for index in range(6):
+                    responses.append({
+                        "content": "",
+                        "tool_calls": [{
+                            "id": f"read-{index}",
+                            "function": {"name": "read_file",
+                                         "arguments": json.dumps({"path": "/tmp/probe.txt"})}
+                        }]
+                    })
+                responses.append({"content": "Tekrarlanan okuma döngüsü engellendi.", "tool_calls": []})
+                with patch.object(agent, "load_config", return_value={}), \
+                     patch.object(agent, "cancelled", return_value=False), \
+                     patch.object(agent, "nvidia_call", side_effect=responses), \
+                     patch.object(agent, "execute_tool", return_value='{"content": "ok"}') as tool:
+                    agent.run_agent(job)
+                saved = agent.read_job(job_id)
+                self.assertEqual(saved["status"], "completed")
+                self.assertEqual(tool.call_count, 5)
+                events = agent.status(job_id)["events"]
+                self.assertTrue(any("tekrar sınırına" in item["message"] for item in events))
+            finally:
+                agent.JOBS, agent.EVENTS = old_jobs, old_events
+
+
+
 if __name__ == "__main__":
     unittest.main()
