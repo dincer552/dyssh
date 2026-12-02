@@ -65,8 +65,8 @@ class AgentSafetyTests(unittest.TestCase):
                 agent.JOBS = root / "jobs"
                 agent.EVENTS = root / "events"
                 job_id = "12345678-1234-5678-1234-567812345678"
-                job = {"id": job_id, "status": "queued", "step": 0,
-                       "cancel_requested": False, "reply": ""}
+                job = {"id": job_id, "status": "queued", "step": 0, "prompt": "19 adımı geçerek tamamla",
+                       "cancel_requested": False, "reply": "", "plan": []}
                 responses = []
                 for index in range(19):
                     responses.append({
@@ -148,7 +148,7 @@ class AgentSafetyTests(unittest.TestCase):
                 agent.JOBS = root / "jobs"
                 agent.EVENTS = root / "events"
                 job_id = "22345678-1234-5678-1234-567812345678"
-                job = {"id": job_id, "status": "queued", "step": 0,
+                job = {"id": job_id, "status": "queued", "step": 0, "prompt": "Boş yanıtı test et",
                        "cancel_requested": False, "reply": "", "plan": []}
                 with patch.object(agent, "load_config", return_value={}), \
                      patch.object(agent, "cancelled", return_value=False), \
