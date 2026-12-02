@@ -22,7 +22,6 @@ ROOT = Path(os.environ.get("DYSSH_AI_DATA", "/var/lib/dyssh-ai"))
 JOBS = ROOT / "jobs"
 EVENTS = ROOT / "events"
 CONFIG = Path(os.environ.get("DYSSH_AI_CONFIG", "/etc/dyssh-ai/agent.env"))
-MAX_STEPS = int(os.environ.get("DYSSH_AI_MAX_STEPS", "18"))
 MAX_COMMAND_SECONDS = int(os.environ.get("DYSSH_AI_COMMAND_TIMEOUT", "240"))
 MAX_OUTPUT = 18000
 MAX_TASK_CHARS = 12000
@@ -372,16 +371,19 @@ def run_agent(job: dict) -> None:
     job["step"] = 0
     update_job(job)
     event(job_id, "AI görevi başlatıldı.", "status")
-    for step in range(1, MAX_STEPS + 1):
+    step = 0
+    # No arbitrary AI-step ceiling: continue until the model finishes or the user cancels.
+    while True:
         if cancelled(job_id):
             job["status"] = "cancelled"
             job["finished_at"] = now()
             update_job(job)
             event(job_id, "Görev iptal edildi.", "status")
             return
+        step += 1
         job["step"] = step
         update_job(job)
-        event(job_id, f"Nemotron karar adımı {step}/{MAX_STEPS}", "thinking")
+        event(job_id, f"Nemotron karar adımı {step}", "thinking")
         response = nvidia_call(messages, cfg)
         tool_calls = response.get("tool_calls") or []
         content = response.get("content")
@@ -399,6 +401,12 @@ def run_agent(job: dict) -> None:
             event(job_id, str(content), "complete")
             return
         for call in tool_calls[:4]:
+            if cancelled(job_id):
+                job["status"] = "cancelled"
+                job["finished_at"] = now()
+                update_job(job)
+                event(job_id, "Görev iptal edildi.", "status")
+                return
             function = call.get("function") or {}
             name = function.get("name")
             call_id = call.get("id", "")
@@ -412,12 +420,6 @@ def run_agent(job: dict) -> None:
                 result = json.dumps({"error": redact(str(exc))}, ensure_ascii=False)
                 event(job_id, f"{name} başarısız: {exc}", "error")
             messages.append({"role": "tool", "tool_call_id": call_id, "content": result[:MAX_OUTPUT]})
-    job["status"] = "failed"
-    job["reply"] = f"Görev {MAX_STEPS} AI adımına ulaştı; işlem güvenli şekilde durduruldu."
-    job["finished_at"] = now()
-    update_job(job)
-    event(job_id, job["reply"], "error")
-
 def worker() -> None:
     global ACTIVE
     JOBS.mkdir(parents=True, exist_ok=True)
