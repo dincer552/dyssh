@@ -78,9 +78,9 @@ class AgentSafetyTests(unittest.TestCase):
                         }]
                     })
                 responses.append({"content": "Görev 19 adımdan sonra tamamlandı.", "tool_calls": []})
-                with patch.object(agent, "load_config", return_value={}), \\
-                     patch.object(agent, "cancelled", return_value=False), \\
-                     patch.object(agent, "nvidia_call", side_effect=responses), \\
+                with patch.object(agent, "load_config", return_value={}), \
+                     patch.object(agent, "cancelled", return_value=False), \
+                     patch.object(agent, "nvidia_call", side_effect=responses), \
                      patch.object(agent, "execute_tool", return_value='{"exit_code": 0, "output": "ok"}'):
                     agent.run_agent(job)
                 saved = agent.read_job(job_id)
