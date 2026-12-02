@@ -135,6 +135,10 @@ class AiAgentController(
                             val message = item.optString("message")
                             when (type) {
                                 "thinking" -> update(message, true, id)
+                                "progress" -> {
+                                    add("İLERLEME: ${message.take(1200)}")
+                                    update(message.take(100), true, id)
+                                }
                                 "command" -> add("ÇALIŞTIRILIYOR: ${message.take(180)}")
                                 "command_output" -> add(message.takeLast(1000))
                                 "command_result" -> add("SONUÇ: ${message.takeLast(1200)}")
@@ -150,7 +154,13 @@ class AiAgentController(
                         val reply = job.optString("reply", "")
                         when (state) {
                             "queued" -> update("Kuyrukta…", true, id)
-                            "running" -> update("Çalışıyor · adım ${job.optInt("step")}", true, id)
+                            "running" -> {
+                                val phase = job.optString("phase")
+                                val progress = job.optString("progress")
+                                val label = if (progress.isNotBlank()) "${phase.uppercase()} · $progress"
+                                    else "Çalışıyor · adım ${job.optInt("step")}"
+                                update(label.take(140), true, id)
+                            }
                             "completed" -> {
                                 if (reply.isNotBlank() && snapshot.lines.none { it.contains(reply.take(80)) }) add("AI: ${reply.take(4000)}")
                                 polling = false
