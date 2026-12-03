@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
+import com.dincer552.dyssh.VmMiniStatusBar
+import com.dincer552.dyssh.ssh.SshServerProfileStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -63,6 +65,7 @@ class AzureCostActivity : ComponentActivity() {
 @Composable
 private fun CostScreen() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val monitorProfile = remember { SshServerProfileStore(context.applicationContext).all().firstOrNull() }
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf(AzureStore.load(context)) }
     var selectedId by remember { mutableStateOf(accounts.firstOrNull()?.id.orEmpty()) }
@@ -154,6 +157,7 @@ private fun CostScreen() {
     }
 
     Column(Modifier.fillMaxSize().background(CostBg).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        VmMiniStatusBar(profile = monitorProfile)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column { Text("AZURE MALİYETİ", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold); Text("Seçilen VM ve bağlı kaynakları", color = CostMuted, fontSize = 11.sp) }
             TextButton(onClick = { editing = null; showEditor = true }) { Text("+ HESAP") }

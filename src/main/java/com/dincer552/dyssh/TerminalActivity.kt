@@ -14,6 +14,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.setContent
 import com.dincer552.dyssh.ssh.SshConnectionManager
 import com.dincer552.dyssh.ssh.SshServerProfile
 import com.dincer552.dyssh.ssh.SshServerProfileStore
@@ -82,6 +84,11 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
             setBackgroundColor(android.graphics.Color.rgb(5, 8, 11))
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
+
+        val liveMetricsBar = ComposeView(this).apply {
+            setContent { VmMiniStatusBar(profile = profile) }
+        }
+        root.addView(liveMetricsBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28)))
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

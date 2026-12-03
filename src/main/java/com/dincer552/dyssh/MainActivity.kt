@@ -225,6 +225,7 @@ private fun MainScreen(
             Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            VmMiniStatusBar(profile = profiles.firstOrNull())
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
