@@ -1,5 +1,6 @@
 package com.dincer552.dyssh
 
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -52,7 +53,18 @@ fun VmMiniStatusBar(profile: SshServerProfile?, modifier: Modifier = Modifier) {
                     override fun onError(messageText: String) {
                         handler.post { if (active.get()) { connected = false; message = if (messageText.contains("host", true) && messageText.contains("key", true)) "SSH anahtarını doğrula" else "VM verisi alınamıyor" } }
                     }
-                    override fun onAuthRequired(uri: android.net.Uri) { handler.post { if (active.get()) message = "Cloudflare girişi gerekli" } }
+                    override fun onAuthRequired(uri: android.net.Uri) {
+                        handler.post {
+                            if (active.get()) {
+                                message = "Cloudflare girişini tamamla"
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                } catch (_: Exception) {
+                                    message = "Cloudflare giriş bağlantısı açılamadı"
+                                }
+                            }
+                        }
+                    }
                     override fun onHostKeyVerification(messageText: String, answer: (Boolean) -> Unit) {
                         handler.post { if (active.get()) message = "SSH anahtarını ana bağlantıda doğrula" }
                         answer(false)
