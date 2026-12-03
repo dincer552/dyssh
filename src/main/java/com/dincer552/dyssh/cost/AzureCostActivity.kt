@@ -156,8 +156,12 @@ private fun CostScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(CostBg).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().background(CostBg).padding(16.dp)) {
         VmMiniStatusBar(profile = monitorProfile)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column { Text("AZURE MALİYETİ", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold); Text("Seçilen VM ve bağlı kaynakları", color = CostMuted, fontSize = 11.sp) }
             TextButton(onClick = { editing = null; showEditor = true }) { Text("+ HESAP") }
@@ -230,6 +234,7 @@ private fun CostScreen() {
         }
         error?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 11.sp) }
         Text("Azure aboneliğinde Cost Management Reader rolü gerekli. Microsoft oturum belirteçleri MSAL'in güvenli yerel önbelleğinde yönetilir; uygulamada client secret veya elle saklanan refresh token bulunmaz.", color = CostMuted, fontSize = 10.sp)
+        }
     }
     if (showEditor) AccountEditor(editing, { showEditor = false }, { save(it); showEditor = false })
 }
