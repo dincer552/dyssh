@@ -268,7 +268,7 @@ class SshConnectionManager(context: Context) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count > 0) {
-                            if (output.size() + count > 65_536) {
+                            if (output.size() + count > 10_485_760) {
                                 throw IOException("SSH komut çıktısı izin verilen sınırı aştı.")
                             }
                             output.write(buffer, 0, count)
@@ -278,7 +278,7 @@ class SshConnectionManager(context: Context) {
                         while (input.available() > 0) {
                             val count = input.read(buffer)
                             if (count <= 0) break
-                            if (output.size() + count > 65_536) {
+                            if (output.size() + count > 10_485_760) {
                                 throw IOException("SSH komut çıktısı izin verilen sınırı aştı.")
                             }
                             output.write(buffer, 0, count)
