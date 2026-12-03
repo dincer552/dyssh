@@ -15,7 +15,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.setContent
 import com.dincer552.dyssh.ssh.SshConnectionManager
 import com.dincer552.dyssh.ssh.SshServerProfile
 import com.dincer552.dyssh.ssh.SshServerProfileStore
