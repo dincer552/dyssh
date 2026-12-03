@@ -251,6 +251,14 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
         addKeyButton(shortcutBottom, "TAB", byteArrayOf(0x09))
         addModifierButton(shortcutBottom, "CTRL", true)
         addModifierButton(shortcutBottom, "ALT", false)
+        // Direct Ctrl combinations for editors such as nano; these work without
+        // toggling the CTRL modifier and send the exact control byte immediately.
+        addKeyButton(shortcutBottom, "CTRL+X", byteArrayOf(0x18))
+        addKeyButton(shortcutBottom, "CTRL+O", byteArrayOf(0x0F))
+        addKeyButton(shortcutBottom, "CTRL+W", byteArrayOf(0x17))
+        addKeyButton(shortcutBottom, "CTRL+K", byteArrayOf(0x0B))
+        addKeyButton(shortcutBottom, "CTRL+U", byteArrayOf(0x15))
+        addKeyButton(shortcutBottom, "CTRL+C", byteArrayOf(0x03))
         addKeyButton(shortcutBottom, "←", "\u001b[D".toByteArray())
         addKeyButton(shortcutBottom, "↓", "\u001b[B".toByteArray())
         addKeyButton(shortcutBottom, "→", "\u001b[C".toByteArray())
