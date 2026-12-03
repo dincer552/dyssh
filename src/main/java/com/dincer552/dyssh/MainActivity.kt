@@ -39,6 +39,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -452,7 +453,7 @@ private fun AiCommandPanel(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("AI VM YÖNETİCİSİ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("NVIDIA Nemotron · SSH üzerinden doğrudan işlem", color = AppMuted, fontSize = 9.sp)
+                    Text("ZeroClaw ops · SSH üzerinden güvenli bağlantı", color = AppMuted, fontSize = 9.sp)
                 }
                 Text(
                     if (snapshot.busy) "● ÇALIŞIYOR" else "● HAZIR",
@@ -479,6 +480,13 @@ private fun AiCommandPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (snapshot.busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.width(14.dp).height(14.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFFFFC56D)
+                    )
+                }
                 Text(
                     snapshot.status,
                     modifier = Modifier.weight(1f),
@@ -803,4 +811,3 @@ private fun ProfileEditor(
         containerColor = AppPanel
     )
 }
-

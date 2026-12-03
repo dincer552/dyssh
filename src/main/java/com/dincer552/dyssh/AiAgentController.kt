@@ -9,7 +9,6 @@ import android.os.Looper
 import android.util.Base64
 import com.dincer552.dyssh.ssh.SshConnectionManager
 import com.dincer552.dyssh.ssh.SshServerProfile
-import org.json.JSONArray
 import org.json.JSONObject
 
 class AiAgentController(
@@ -19,8 +18,7 @@ class AiAgentController(
     data class Snapshot(
         val status: String = "Hazır",
         val lines: List<String> = emptyList(),
-        val busy: Boolean = false,
-        val jobId: String? = null
+        val busy: Boolean = false
     )
 
     private val prefs = context.applicationContext.getSharedPreferences("dyssh_ai", Context.MODE_PRIVATE)
@@ -28,55 +26,65 @@ class AiAgentController(
     private var manager: SshConnectionManager? = null
     private var profile: SshServerProfile? = null
     private var pendingPrompt: String? = null
-    private var jobId: String? = null
-    private var cursor = 0
-    private var polling = false
+    private var requestSequence = 0
+    private var activeCommandRequest: Int? = null
+    private var cancelledCommandRequest: Int? = null
     private var snapshot = Snapshot(lines = readHistory())
-
-    private val pollTask = object : Runnable {
-        override fun run() { poll() }
-    }
 
     fun snapshot() = snapshot
 
     fun resume(server: SshServerProfile?) {
-        if (manager != null || server == null) return
-        val saved = prefs.getString("job_id", null) ?: return
         profile = server
-        jobId = saved
-        cursor = prefs.getInt("cursor", 0)
-        update("VM görev durumu alınıyor…", true, saved)
-        connect()
+        prefs.edit().remove("job_id").remove("cursor").apply()
+        if (!snapshot.busy) update(
+            status = if (server == null) "Önce bir SSH sunucusu ekle." else "ZeroClaw ops · SSH üzerinden hazır",
+            busy = false
+        )
     }
 
     fun send(server: SshServerProfile?, text: String) {
         val prompt = text.trim()
         if (prompt.isEmpty()) return
+        if (prompt.toByteArray(Charsets.UTF_8).size > 8192) {
+            add("HATA: Mesaj 8 KB sınırını aşıyor.")
+            update("Mesaj çok uzun", false)
+            return
+        }
         if (snapshot.busy) {
-            add("Sistem: Devam eden görev bitmeden yeni emir gönderilemez.")
+            add("Sistem: Devam eden istek bitmeden yeni mesaj gönderilemez.")
             return
         }
         if (server == null) {
             add("Hata: Önce bir SSH sunucusu eklemelisin.")
             return
         }
+
         profile = server
-        jobId = null
-        cursor = 0
         pendingPrompt = prompt
         add("SEN: $prompt")
-        update("VM bağlantısı kuruluyor…", true, null)
-        if (manager?.isConnected() == true) enqueue() else connect()
+        update("SSH / Cloudflare bağlantısı kuruluyor…", true)
+        if (manager?.isConnected() == true) {
+            sendToAgent()
+        } else {
+            connect()
+        }
     }
 
     fun cancel() {
-        val id = jobId ?: return
-        manager?.executeCommand("python3 /opt/dyssh-ai/agent.py cancel --id $id") { result ->
-            handler.post {
-                result.onSuccess { add("Sistem: İptal isteği VM'ye gönderildi.") }
-                    .onFailure { add("İptal hatası: ${it.message}") }
+        if (!snapshot.busy) return
+        val request = activeCommandRequest
+        if (request != null) {
+            if (manager?.cancelCommand() == true) {
+                cancelledCommandRequest = request
+                update("SSH isteği kesiliyor…", true)
+            } else {
+                update("ZeroClaw yanıtı işleniyor…", true)
             }
+            return
         }
+        requestSequence++
+        pendingPrompt = null
+        update("ZeroClaw'a gönderilmeden önce istek iptal edildi.", false)
     }
 
     private fun connect() {
@@ -85,109 +93,61 @@ class AiAgentController(
         manager?.connect(profile ?: return, this)
     }
 
-    private fun enqueue() {
+    private fun sendToAgent() {
         val prompt = pendingPrompt ?: return
         pendingPrompt = null
+        val request = ++requestSequence
+        activeCommandRequest = request
         val encoded = Base64.encodeToString(prompt.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val command = "python3 /opt/dyssh-ai/agent.py submit --app dyssh --prompt-b64 $encoded"
-        update("Emir VM'ye gönderiliyor…", true)
-        manager?.executeCommand(command) { result ->
+        val command = "python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --prompt-b64 $encoded"
+        update("ZeroClaw ops yanıtı bekleniyor… (gateway ilerleme olayı sağlamıyor)", true)
+        manager?.executeCommand(command, timeoutMs = 300_000) { result ->
             handler.post {
+                if (request != requestSequence) return@post
+                activeCommandRequest = null
+                if (cancelledCommandRequest == request) {
+                    cancelledCommandRequest = null
+                    add("Sistem: SSH isteği kesildi. ZeroClaw gateway'in VM'deki işlemi durdurduğu doğrulanamıyor.")
+                    update("İstek bağlantısı kesildi; VM işlemi sürüyor olabilir.", false)
+                    return@post
+                }
                 result.onSuccess { output ->
-                    runCatching { JSONObject(output.trim()) }.onSuccess { data ->
-                        val id = data.optString("id")
-                        if (id.isBlank()) {
-                            add("Görev kuyruğa alınamadı: ${data.optString("error", output.take(300))}")
-                            update("Gönderim hatası", false)
-                        } else {
-                            jobId = id
-                            cursor = 0
-                            prefs.edit().putString("job_id", id).putInt("cursor", 0).apply()
-                            add("VM: Görev alındı · ${id.take(8)}")
-                            update("Kuyrukta…", true, id)
-                            polling = true
-                            handler.post(pollTask)
-                        }
-                    }.onFailure {
-                        add("VM yanıtı okunamadı: ${output.take(400)}")
-                        update("Yanıt hatası", false)
+                    val response = runCatching { JSONObject(output.trim()) }.getOrElse {
+                        add("HATA: ZeroClaw köprüsünün yanıtı okunamadı.")
+                        update("Yanıt biçimi hatalı", false)
+                        return@onSuccess
                     }
-                }.onFailure {
-                    add("SSH gönderim hatası: ${it.message}")
-                    update("Bağlantı hatası", false)
+                    if (!response.optBoolean("ok")) {
+                        val error = response.optString("error", "ZeroClaw isteği tamamlayamadı.")
+                        add("HATA: ${error.take(1200)}")
+                        update("ZeroClaw hatası", false)
+                        return@onSuccess
+                    }
+                    val answer = response.optString("response").trim()
+                    if (answer.isEmpty()) {
+                        add("HATA: ZeroClaw boş yanıt döndürdü.")
+                        update("Boş yanıt", false)
+                        return@onSuccess
+                    }
+                    add("AI: ${answer.take(4000)}")
+                    update("Tamamlandı", false)
+                }.onFailure { error ->
+                    val message = error.message.orEmpty()
+                    if (message.contains("zaman aşımına", true) || message.contains("timed out", true)) {
+                        add("HATA: ZeroClaw zamanında yanıt vermedi; VM'deki işlem devam ediyor olabilir.")
+                        update("ZeroClaw zaman aşımı", false)
+                    } else if (message.contains("can't open file", true) ||
+                        message.contains("No such file or directory", true)
+                    ) {
+                        add("HATA: ZeroClaw köprüsü VM'de kurulu değil; vm-agent kurulum yönergesini uygula.")
+                        update("ZeroClaw köprüsü bulunamadı", false)
+                    } else {
+                        add("SSH / ZeroClaw hatası: ${message.take(500)}")
+                        update("Bağlantı veya agent hatası", false)
+                    }
                 }
             }
         }
-    }
-
-    private fun poll() {
-        if (!polling) return
-        val id = jobId ?: return
-        manager?.executeCommand("python3 /opt/dyssh-ai/agent.py status --id $id --after $cursor") { result ->
-            handler.post {
-                result.onSuccess { output ->
-                    runCatching { JSONObject(output.trim()) }.onSuccess { data ->
-                        val events = data.optJSONArray("events") ?: JSONArray()
-                        for (i in 0 until events.length()) {
-                            val item = events.optJSONObject(i) ?: continue
-                            cursor = maxOf(cursor, item.optInt("index", cursor))
-                            val type = item.optString("type")
-                            val message = item.optString("message")
-                            when (type) {
-                                "thinking" -> update(message, true, id)
-                                "progress" -> {
-                                    add("İLERLEME: ${message.take(1200)}")
-                                    update(message.take(100), true, id)
-                                }
-                                "command" -> add("ÇALIŞTIRILIYOR: ${message.take(180)}")
-                                "command_output" -> add(message.takeLast(1000))
-                                "command_result" -> add("SONUÇ: ${message.takeLast(1200)}")
-                                "assistant", "complete" -> add("AI: ${message.take(3000)}")
-                                "error" -> add("HATA: ${message.take(1200)}")
-                                "file" -> add("DOSYA: $message")
-                                "status" -> add("VM: $message")
-                            }
-                        }
-                        prefs.edit().putInt("cursor", cursor).apply()
-                        val job = data.optJSONObject("job") ?: JSONObject()
-                        val state = job.optString("status", "unknown")
-                        val reply = job.optString("reply", "")
-                        when (state) {
-                            "queued" -> update("Kuyrukta…", true, id)
-                            "running" -> {
-                                val phase = job.optString("phase")
-                                val progress = job.optString("progress")
-                                val label = if (progress.isNotBlank()) "${phase.uppercase()} · $progress"
-                                    else "Çalışıyor · adım ${job.optInt("step")}"
-                                update(label.take(140), true, id)
-                            }
-                            "completed" -> {
-                                if (reply.isNotBlank() && snapshot.lines.none { it.contains(reply.take(80)) }) add("AI: ${reply.take(4000)}")
-                                polling = false
-                                update("Tamamlandı", false, id)
-                            }
-                            "failed", "interrupted", "cancelled" -> {
-                                if (reply.isNotBlank()) add("AI: $reply")
-                                polling = false
-                                update("Görev: $state", false, id)
-                            }
-                            else -> update("Görev durumu: $state", true, id)
-                        }
-                        if (polling) schedulePoll()
-                    }.onFailure {
-                        add("VM durum yanıtı okunamadı: ${output.take(250)}")
-                        schedulePoll()
-                    }
-                }.onFailure {
-                    add("SSH durum bağlantısı: ${it.message}")
-                    schedulePoll()
-                }
-            }
-        }
-    }
-
-    private fun schedulePoll() {
-        if (polling) handler.postDelayed(pollTask, 3500)
     }
 
     fun clearHistory() {
@@ -197,42 +157,48 @@ class AiAgentController(
 
     private fun add(line: String) {
         val lines = (snapshot.lines + line).takeLast(60)
-        val json = JSONArray()
+        val json = org.json.JSONArray()
         lines.forEach { json.put(it) }
         prefs.edit().putString("history", json.toString()).apply()
         update(lines = lines)
     }
 
     private fun readHistory(): List<String> = runCatching {
-        val json = JSONArray(prefs.getString("history", "[]"))
+        val json = org.json.JSONArray(prefs.getString("history", "[]"))
         (0 until json.length()).map { json.optString(it) }.takeLast(60)
     }.getOrDefault(emptyList())
 
     private fun update(
         status: String = snapshot.status,
         busy: Boolean = snapshot.busy,
-        id: String? = snapshot.jobId,
         lines: List<String> = snapshot.lines
     ) {
-        snapshot = Snapshot(status, lines, busy, id)
+        snapshot = Snapshot(status, lines, busy)
         changed(snapshot)
     }
 
-    override fun onConnecting() { handler.post { update("SSH bağlantısı kuruluyor…", true) } }
+    override fun onConnecting() {
+        handler.post { if (pendingPrompt != null) update("SSH bağlantısı kuruluyor…", true) }
+    }
 
     override fun onConnected() {
         handler.post {
-            update("VM'ye SSH bağlantısı kuruldu", true)
-            if (pendingPrompt != null) enqueue()
-            else if (jobId != null) {
-                polling = true
-                handler.post(pollTask)
-            }
+            if (pendingPrompt != null) sendToAgent()
+            else if (!snapshot.busy) update("SSH bağlantısı hazır", false)
         }
     }
 
     override fun onDisconnected() {
-        handler.post { update("SSH kesildi; VM'deki görev arka planda devam eder.", polling) }
+        handler.post {
+            if (snapshot.busy) {
+                if (activeCommandRequest != null) {
+                    add("Sistem: SSH bağlantısı kesildi; ZeroClaw VM işleminin durumu bilinmiyor.")
+                    update("SSH kesildi; istek durumu alınıyor…", true)
+                } else {
+                    update("SSH bağlantısı kesildi.", false)
+                }
+            }
+        }
     }
 
     override fun onError(message: String) {
@@ -271,8 +237,9 @@ class AiAgentController(
     override fun onDiagnostic(message: String) = Unit
 
     fun close() {
-        polling = false
-        handler.removeCallbacksAndMessages(null)
+        requestSequence++
+        pendingPrompt = null
+        manager?.cancelCommand()
         manager?.disconnect()
         manager = null
     }

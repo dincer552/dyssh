@@ -29,6 +29,9 @@ class SshConnectionManager(context: Context) {
     private var cloudflare: CloudflareTunnelManager? = null
     private var session: com.jcraft.jsch.Session? = null
     private var shell: ChannelShell? = null
+    @Volatile private var activeExecChannel: ChannelExec? = null
+    @Volatile private var execCommandScheduled = false
+    @Volatile private var execCancellationRequested = false
     private var terminalSocket: Socket? = null
     private val connected = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
@@ -231,15 +234,26 @@ class SshConnectionManager(context: Context) {
     ) {
         require(command.isNotBlank()) { "SSH komutu boş olamaz." }
         require(command.length <= 16_384) { "SSH komutu çok uzun." }
+        execCommandScheduled = true
         executor.execute {
             var channel: ChannelExec? = null
             try {
+                if (execCancellationRequested) {
+                    execCancellationRequested = false
+                    throw IOException("SSH komutu kullanıcı tarafından iptal edildi.")
+                }
                 val activeSession = session
                 check(connected.get() && activeSession != null && activeSession.isConnected) {
                     "SSH bağlantısı etkin değil."
                 }
+                activeSession.setTimeout(maxOf(timeoutMs, Constants.CONNECT_TIMEOUT_MS) + 15_000)
                 val execChannel = activeSession.openChannel("exec") as ChannelExec
                 channel = execChannel
+                activeExecChannel = execChannel
+                if (execCancellationRequested) {
+                    execChannel.disconnect()
+                    throw IOException("SSH komutu kullanıcı tarafından iptal edildi.")
+                }
                 execChannel.setCommand(command)
                 val errorOutput = ByteArrayOutputStream()
                 execChannel.setErrStream(errorOutput)
@@ -290,9 +304,21 @@ class SshConnectionManager(context: Context) {
                 DiagnosticsLog.record(appContext, "SSH_COMMAND_ERROR", safeMessage(error), "ERROR", error)
                 callback(Result.failure(IOException(safeMessage(error), error)))
             } finally {
+                if (activeExecChannel === channel) activeExecChannel = null
+                execCancellationRequested = false
+                execCommandScheduled = false
                 try { channel?.disconnect() } catch (_: Exception) {}
+                try { session?.setTimeout(Constants.CONNECT_TIMEOUT_MS) } catch (_: Exception) {}
             }
         }
+    }
+
+    /** Interrupts the current exec channel without closing the interactive SSH session. */
+    fun cancelCommand(): Boolean {
+        if (!execCommandScheduled) return false
+        execCancellationRequested = true
+        activeExecChannel?.disconnect()
+        return true
     }
 
     fun resizeTerminal(columns: Int, rows: Int, pixelWidth: Int, pixelHeight: Int) {

@@ -47,6 +47,40 @@ The user prompt, selected tool calls, command output and task event messages are
 sent to NVIDIA for inference. Do not ask the agent to process confidential data
 that must not leave the VM.
 
+## ZeroClaw `ops` bridge
+
+DYSSH can use the existing ZeroClaw daemon without starting a second agent
+process. The Android app sends a fixed, base64-encoded prompt command over its
+verified SSH session. The VM-side bridge pairs with the daemon locally and
+calls the documented A2A `SendMessage` endpoint at `127.0.0.1:42617`; the
+pairing token is stored under `~/.zeroclaw/dyssh-android/` with owner-only
+permissions. Neither the NVIDIA API key nor the gateway token is sent to or
+stored by Android.
+
+Install the bridge as the ZeroClaw service user:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dincer552/dyssh/main/vm-agent/install-zeroclaw-bridge.sh | bash
+```
+
+The A2A server and `ops` alias must be enabled for the gateway. If they are not,
+enable them while keeping the listener on loopback, then restart ZeroClaw:
+
+```bash
+~/zeroclaw-migration/extracted/zeroclaw config set a2a.server.bind 127.0.0.1 --no-interactive
+~/zeroclaw-migration/extracted/zeroclaw config set a2a.server.enabled true --no-interactive
+~/zeroclaw-migration/extracted/zeroclaw config set agents.ops.a2a.published true --no-interactive
+sudo systemctl restart zeroclaw.service
+ss -ltn | grep '127.0.0.1:42617'
+```
+
+This does not expose a new port or change Cloudflare. The bridge never changes
+the ops risk profile: shell and file-write tools remain configured to require
+approval. ZeroClaw's A2A `SendMessage` call is synchronous and does not provide
+task progress or remote cancellation. DYSSH therefore shows an indeterminate
+loading state, not a fabricated percentage; cancelling closes the SSH request
+and tells the user that remote completion could not be confirmed.
+
 ## Task CLI
 
 ```bash
