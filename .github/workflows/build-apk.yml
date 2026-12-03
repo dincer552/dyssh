@@ -144,7 +144,7 @@ jobs:
           retention-days: 14
 
       - name: Upload unsigned release APK for main-only signer job
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
           name: dyssh-release-validation-${{ env.APP_VERSION_NAME }}
@@ -155,7 +155,7 @@ jobs:
   release:
     name: Centrally sign and publish DYSSH
     needs: validate
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
