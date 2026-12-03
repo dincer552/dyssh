@@ -59,10 +59,12 @@ class ZeroClawBridgeTests(unittest.TestCase):
 
             self.assertEqual(token, "vm-only-token")
             self.assertEqual(json.loads(token_path.read_text(encoding="utf-8")), {"token": "vm-only-token"})
+            self.assertEqual(request.call_args.args[0], "/pair")
+            self.assertEqual(request.call_args.kwargs["payload"], {})
+            self.assertEqual(request.call_args.kwargs["headers"], {"X-Pairing-Code": "one-time-code"})
             if os.name == "posix":
                 self.assertEqual(token_path.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(token_path.parent.stat().st_mode & 0o777, 0o700)
-            self.assertEqual(request.call_args.kwargs["headers"], {"X-Pairing-Code": "one-time-code"})
 
     def test_rejects_a2a_errors_and_missing_responses(self):
         with self.assertRaises(bridge.BridgeError):

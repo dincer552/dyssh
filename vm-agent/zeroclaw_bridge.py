@@ -130,6 +130,7 @@ def _pair_gateway() -> str:
 
     paired = _request_json(
         "/pair",
+        payload={},
         headers={"X-Pairing-Code": pairing_code},
     )
     token = paired.get("token")
