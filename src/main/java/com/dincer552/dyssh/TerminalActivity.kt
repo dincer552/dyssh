@@ -40,6 +40,10 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
     private val diagnosticLines = ArrayDeque<String>()
     private var diagnosticsVisible = true
     private var terminalFontSize = 24f
+    private var controlModifierEnabled = false
+    private var altModifierEnabled = false
+    private var controlModifierButton: Button? = null
+    private var altModifierButton: Button? = null
     private var terminalSession: TerminalSession? = null
     private var localServer: ServerSocket? = null
     private var tearingDown = false
@@ -210,25 +214,53 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
-        val shortcutScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
+        // Termux-style extra-key rows stay directly above the Android keyboard.
+        val shortcutPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2), 0, dp(2))
+            setBackgroundColor(android.graphics.Color.rgb(18, 20, 22))
         }
-        val shortcuts = LinearLayout(this).apply {
+        val shortcutScrollTop = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
+        val shortcutTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
-        addKeyButton(shortcuts, "ESC", byteArrayOf(0x1B))
-        addKeyButton(shortcuts, "TAB", byteArrayOf(0x09))
-        addKeyButton(shortcuts, "CTRL+C", byteArrayOf(0x03))
-        addKeyButton(shortcuts, "CTRL+D", byteArrayOf(0x04))
-        addKeyButton(shortcuts, "↑", "\u001b[A".toByteArray())
-        addKeyButton(shortcuts, "↓", "\u001b[B".toByteArray())
-        addKeyButton(shortcuts, "←", "\u001b[D".toByteArray())
-        addKeyButton(shortcuts, "→", "\u001b[C".toByteArray())
-        addKeyButton(shortcuts, "ENTER", byteArrayOf(0x0D))
-        shortcutScroll.addView(shortcuts)
-        root.addView(shortcutScroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
+        addKeyButton(shortcutTop, "ESC", byteArrayOf(0x1B))
+        addKeyButton(shortcutTop, "/", "/".toByteArray())
+        addKeyButton(shortcutTop, "−", "-".toByteArray())
+        addKeyButton(shortcutTop, "HOME", "\u001b[H".toByteArray())
+        addKeyButton(shortcutTop, "↑", "\u001b[A".toByteArray())
+        addKeyButton(shortcutTop, "END", "\u001b[F".toByteArray())
+        addKeyButton(shortcutTop, "PGUP", "\u001b[5~".toByteArray())
+        shortcutScrollTop.addView(shortcutTop)
+        shortcutPanel.addView(shortcutScrollTop, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
+        ))
+
+        val shortcutScrollBottom = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
+        val shortcutBottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        addKeyButton(shortcutBottom, "TAB", byteArrayOf(0x09))
+        addModifierButton(shortcutBottom, "CTRL", true)
+        addModifierButton(shortcutBottom, "ALT", false)
+        addKeyButton(shortcutBottom, "←", "\u001b[D".toByteArray())
+        addKeyButton(shortcutBottom, "↓", "\u001b[B".toByteArray())
+        addKeyButton(shortcutBottom, "→", "\u001b[C".toByteArray())
+        addKeyButton(shortcutBottom, "PGDN", "\u001b[6~".toByteArray())
+        shortcutScrollBottom.addView(shortcutBottom)
+        shortcutPanel.addView(shortcutScrollBottom, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
+        ))
+        root.addView(shortcutPanel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(76)
         ))
 
         setContentView(root)
@@ -245,6 +277,31 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(42)
+        )
+        params.marginEnd = dp(3)
+        parent.addView(button, params)
+    }
+
+    private fun addModifierButton(parent: LinearLayout, label: String, control: Boolean) {
+        val button = Button(this).apply {
+            text = label
+            textSize = 9f
+            minWidth = dp(44)
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            setOnClickListener {
+                if (control) {
+                    controlModifierEnabled = !controlModifierEnabled
+                    text = if (controlModifierEnabled) "CTRL●" else "CTRL"
+                } else {
+                    altModifierEnabled = !altModifierEnabled
+                    text = if (altModifierEnabled) "ALT●" else "ALT"
+                }
+            }
+        }
+        if (control) controlModifierButton = button else altModifierButton = button
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(34)
         )
         params.marginEnd = dp(3)
         parent.addView(button, params)
@@ -411,11 +468,22 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
         override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean = false
         override fun onKeyUp(keyCode: Int, e: KeyEvent): Boolean = false
         override fun onLongPress(event: MotionEvent): Boolean = false
-        override fun readControlKey(): Boolean = false
-        override fun readAltKey(): Boolean = false
+        override fun readControlKey(): Boolean = controlModifierEnabled
+        override fun readAltKey(): Boolean = altModifierEnabled
         override fun readShiftKey(): Boolean = false
         override fun readFnKey(): Boolean = false
-        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
+        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
+            // Modifiers are one-shot, like the Termux extra-key bar.
+            if (controlModifierEnabled || altModifierEnabled) {
+                controlModifierEnabled = false
+                altModifierEnabled = false
+                runOnUiThread {
+                    controlModifierButton?.text = "CTRL"
+                    altModifierButton?.text = "ALT"
+                }
+            }
+            return false
+        }
         override fun onEmulatorSet() {}
         override fun logError(tag: String, message: String) {}
         override fun logWarn(tag: String, message: String) {}
