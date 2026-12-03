@@ -198,7 +198,7 @@ def ask(prompt: str) -> dict:
         "params": {
             "message": {
                 "messageId": str(uuid.uuid4()),
-                "role": "user",
+                "role": "ROLE_USER",
                 "parts": [{"text": prompt}],
             }
         },

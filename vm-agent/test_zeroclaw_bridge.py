@@ -40,6 +40,7 @@ class ZeroClawBridgeTests(unittest.TestCase):
             self.assertEqual(args[0], "/a2a/ops")
             self.assertEqual(kwargs["headers"]["Authorization"], "Bearer vm-only-token")
             self.assertEqual(kwargs["headers"]["A2A-Version"], "1.0")
+            self.assertEqual(kwargs["payload"]["params"]["message"]["role"], "ROLE_USER")
             self.assertEqual(kwargs["payload"]["params"]["message"]["parts"][0]["text"], "Servis durumunu özetle")
 
     def test_pairs_once_and_stores_token_with_private_permissions(self):
