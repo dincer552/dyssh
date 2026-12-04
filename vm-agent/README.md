@@ -53,9 +53,11 @@ DYSSH can use the existing ZeroClaw daemon without starting a second agent
 process. The Android app sends a fixed, base64-encoded prompt command over its
 verified SSH session. The VM-side bridge pairs with the daemon locally and
 calls the documented A2A `SendMessage` endpoint at `127.0.0.1:42617`; the
-pairing token is stored under `~/.zeroclaw/dyssh-android/` with owner-only
-permissions. Neither the NVIDIA API key nor the gateway token is sent to or
-stored by Android.
+pairing token and recent chat history are stored under `~/.zeroclaw/dyssh-android/`
+with owner-only permissions. Since this ZeroClaw A2A server does not support
+`contextId` continuation, the bridge prepends the last six user/assistant
+messages to each new request. Neither the NVIDIA API key nor the gateway
+token is sent to or stored by Android.
 
 Install the bridge as the ZeroClaw service user:
 
