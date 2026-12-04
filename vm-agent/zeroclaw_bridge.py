@@ -19,7 +19,7 @@ AGENT_ALIAS = "ops"
 MAX_PROMPT_BYTES = 8192
 REQUEST_TIMEOUT_SECONDS = 270
 HOME = Path.home()
-ZEROCLAW_BINARY = HOME / "zeroclaw-migration" / "extracted" / "zeroclaw"
+ZEROCLAW_BINARY = HOME / ".cargo" / "bin" / "zeroclaw"
 TOKEN_PATH = HOME / ".zeroclaw" / "dyssh-android" / "gateway-token.json"
 
 
@@ -108,9 +108,35 @@ def _load_token() -> str | None:
     return token
 
 
+def _load_context_id() -> str | None:
+    try:
+        state = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return None
+    context_id = state.get("context_id") if isinstance(state, dict) else None
+    return context_id if isinstance(context_id, str) and context_id else None
+
+
+def _save_context_id(context_id: str) -> None:
+    try:
+        state = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            state = {}
+        state["context_id"] = context_id
+        temporary_path = TOKEN_PATH.with_suffix(".tmp")
+        descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as state_file:
+            json.dump(state, state_file)
+            state_file.write("\\n")
+        os.replace(temporary_path, TOKEN_PATH)
+        os.chmod(TOKEN_PATH, 0o600)
+    except (OSError, json.JSONDecodeError):
+        raise BridgeError("Could not save the ZeroClaw conversation context securely on the VM.") from None
+
+
 def _pair_gateway() -> str:
     if not ZEROCLAW_BINARY.is_file():
-        raise BridgeError("ZeroClaw was not found at ~/zeroclaw-migration/extracted/zeroclaw.")
+        raise BridgeError("ZeroClaw was not found at ~/.cargo/bin/zeroclaw.")
     try:
         completed = subprocess.run(
             [str(ZEROCLAW_BINARY), "gateway", "get-paircode", "--json"],
@@ -191,17 +217,19 @@ def ask(prompt: str) -> dict:
         token = _pair_gateway()
 
     request_id = str(uuid.uuid4())
+    context_id = _load_context_id()
+    message = {
+        "messageId": str(uuid.uuid4()),
+        "role": "ROLE_USER",
+        "parts": [{"text": prompt}],
+    }
+    if context_id:
+        message["contextId"] = context_id
     payload = {
         "jsonrpc": "2.0",
         "id": request_id,
         "method": "SendMessage",
-        "params": {
-            "message": {
-                "messageId": str(uuid.uuid4()),
-                "role": "ROLE_USER",
-                "parts": [{"text": prompt}],
-            }
-        },
+        "params": {"message": message},
     }
     response = _request_json(
         f"/a2a/{AGENT_ALIAS}",
@@ -212,6 +240,11 @@ def ask(prompt: str) -> dict:
         },
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
+    result = response.get("result", {})
+    task = result.get("task") if isinstance(result, dict) else None
+    returned_context = task.get("contextId") if isinstance(task, dict) else None
+    if isinstance(returned_context, str) and returned_context:
+        _save_context_id(returned_context)
     answer = _response_text(response)
     if not answer:
         raise BridgeError("ZeroClaw ops returned an empty response.")
