@@ -2,14 +2,17 @@
 set -Eeuo pipefail
 
 REPO="dincer552/dyssh"
-BRANCH="main"
-RAW="https://raw.githubusercontent.com/${REPO}/${BRANCH}/vm-agent"
+REF="${DYSSH_AI_REF:-main}"
+RAW="https://raw.githubusercontent.com/${REPO}/${REF}/vm-agent"
 APP_DIR="/opt/dyssh-ai"
 DATA_DIR="/var/lib/dyssh-ai"
 CONFIG_DIR="/etc/dyssh-ai"
 SERVICE="/etc/systemd/system/dyssh-ai-agent.service"
 LOGIN_USER="${SUDO_USER:-azureuser}"
 LOGIN_GROUP="$(id -gn "$LOGIN_USER" 2>/dev/null || echo "$LOGIN_USER")"
+AGENT_TMP="$(mktemp)"
+STORE_TMP="$(mktemp)"
+trap 'rm -f -- "$AGENT_TMP" "$STORE_TMP"' EXIT
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Bu kurulum sudo ile çalıştırılmalı."
@@ -34,25 +37,37 @@ install -d -m 750 -o "$LOGIN_USER" -g "$LOGIN_GROUP" "$DATA_DIR"
 install -d -m 750 -o root -g "$LOGIN_GROUP" "$CONFIG_DIR"
 
 echo "[1/5] Agent indiriliyor..."
-curl -fsSL "$RAW/agent.py" -o "$APP_DIR/agent.py"
-chmod 755 "$APP_DIR/agent.py"
-python3 -m py_compile "$APP_DIR/agent.py"
+curl -fsSL "$RAW/agent.py" -o "$AGENT_TMP"
+curl -fsSL "$RAW/store.py" -o "$STORE_TMP"
+python3 - "$AGENT_TMP" "$STORE_TMP" <<'PY'
+import ast, sys
+from pathlib import Path
+for source in sys.argv[1:]:
+    ast.parse(Path(source).read_text(encoding="utf-8"), filename=source)
+PY
+if [[ -f "$APP_DIR/agent.py" ]]; then
+  cp -p "$APP_DIR/agent.py" "$APP_DIR/agent.py.backup-$(date -u +%Y%m%dT%H%M%SZ)"
+fi
+install -m 755 "$AGENT_TMP" "$APP_DIR/agent.py"
+install -m 644 "$STORE_TMP" "$APP_DIR/store.py"
 
 echo "[2/5] NVIDIA ayarları hazırlanıyor..."
 SOURCE_CONFIG="/etc/ai-developer/agent.env"
 NVIDIA_KEY=""
 NVIDIA_MODEL="private/nvidia/nemotron-3.5-super-120b-a12b"
-if [[ -f "$SOURCE_CONFIG" ]]; then
-  NVIDIA_KEY="$(python3 - "$SOURCE_CONFIG" <<'PY'
-import sys
-from pathlib import Path
-for line in Path(sys.argv[1]).read_text().splitlines():
-    if line.startswith("NVIDIA_API_KEY="):
-        print(line.split("=", 1)[1].strip().strip('"').strip("'"))
-        break
-PY
-)"
-  MODEL_FROM_SOURCE="$(python3 - "$SOURCE_CONFIG" <<'PY'
+if [[ -f "$CONFIG_DIR/agent.env" ]] && grep -q '^NVIDIA_API_KEY=nvapi-' "$CONFIG_DIR/agent.env"; then
+  CONFIG_READY=1
+elif [[ -f "$SOURCE_CONFIG" ]]; then
+  CONFIG_READY=0
+elif [[ -f "$CONFIG_DIR/agent.env" ]]; then
+  SOURCE_CONFIG="$CONFIG_DIR/agent.env"
+  CONFIG_READY=0
+else
+  CONFIG_READY=0
+fi
+
+if [[ "$CONFIG_READY" -eq 1 ]]; then
+  MODEL_FROM_SOURCE="$(python3 - "$CONFIG_DIR/agent.env" <<'PY'
 import sys
 from pathlib import Path
 for line in Path(sys.argv[1]).read_text().splitlines():
@@ -62,25 +77,46 @@ for line in Path(sys.argv[1]).read_text().splitlines():
 PY
 )"
   [[ -n "$MODEL_FROM_SOURCE" ]] && NVIDIA_MODEL="$MODEL_FROM_SOURCE"
-fi
+else
+  if [[ -f "$SOURCE_CONFIG" ]]; then
+    NVIDIA_KEY="$(python3 - "$SOURCE_CONFIG" <<'PY'
+import sys
+from pathlib import Path
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if line.startswith("NVIDIA_API_KEY="):
+        print(line.split("=", 1)[1].strip().strip('"').strip("'"))
+        break
+PY
+)"
+    MODEL_FROM_SOURCE="$(python3 - "$SOURCE_CONFIG" <<'PY'
+import sys
+from pathlib import Path
+for line in Path(sys.argv[1]).read_text().splitlines():
+    if line.startswith("NVIDIA_MODEL="):
+        print(line.split("=", 1)[1].strip().strip('"').strip("'"))
+        break
+PY
+)"
+    [[ -n "$MODEL_FROM_SOURCE" ]] && NVIDIA_MODEL="$MODEL_FROM_SOURCE"
+  fi
 
-if [[ -r /dev/tty ]]; then
-  read -r -s -p "Yeni NVIDIA API key (Enter = mevcut ayarı koru): " NEW_NVIDIA_KEY </dev/tty
-  echo
-  if [[ -n "$NEW_NVIDIA_KEY" ]]; then NVIDIA_KEY="$NEW_NVIDIA_KEY"; fi
-fi
-if [[ -z "$NVIDIA_KEY" ]]; then
-  echo "NVIDIA API anahtarı bulunamadı. Kurulum durduruldu."
-  exit 1
-fi
-if [[ ! "$NVIDIA_KEY" =~ ^nvapi-[A-Za-z0-9_-]+$ ]]; then
-  echo "NVIDIA API anahtar biçimi geçersiz. Panelden yeni anahtar oluşturup tekrar dene."
-  unset NVIDIA_KEY
-  exit 1
-fi
+  if [[ -r /dev/tty ]]; then
+    read -r -s -p "Yeni NVIDIA API key (Enter = mevcut ayarı koru): " NEW_NVIDIA_KEY </dev/tty
+    echo
+    if [[ -n "$NEW_NVIDIA_KEY" ]]; then NVIDIA_KEY="$NEW_NVIDIA_KEY"; fi
+  fi
+  if [[ -z "$NVIDIA_KEY" ]]; then
+    echo "NVIDIA API anahtarı bulunamadı. Mevcut VM ayarını kontrol et; anahtar sohbete yazılmamalı."
+    exit 1
+  fi
+  if [[ ! "$NVIDIA_KEY" =~ ^nvapi-[A-Za-z0-9_-]+$ ]]; then
+    echo "NVIDIA API anahtar biçimi geçersiz. Panelden yeni anahtar oluşturup tekrar dene."
+    unset NVIDIA_KEY
+    exit 1
+  fi
 
-export DYSSH_NVIDIA_KEY="$NVIDIA_KEY" DYSSH_NVIDIA_MODEL="$NVIDIA_MODEL"
-python3 - "$CONFIG_DIR/agent.env" <<'PY'
+  export DYSSH_NVIDIA_KEY="$NVIDIA_KEY" DYSSH_NVIDIA_MODEL="$NVIDIA_MODEL"
+  python3 - "$CONFIG_DIR/agent.env" <<'PY'
 import os, sys
 from pathlib import Path
 p = Path(sys.argv[1])
@@ -92,17 +128,14 @@ lines = [
 p.write_text("\n".join(lines) + "\n", encoding="utf-8")
 os.chmod(p, 0o640)
 PY
-unset NVIDIA_KEY DYSSH_NVIDIA_KEY DYSSH_NVIDIA_MODEL
+  unset NVIDIA_KEY DYSSH_NVIDIA_KEY DYSSH_NVIDIA_MODEL
+fi
 
 echo "[3/5] Agent yetkileri güvenli biçimde ayarlanıyor..."
-# Do not grant the AI agent unrestricted passwordless sudo.
-# It runs as the SSH user and can manage that user's files and processes.
-# Privileged system changes must be explicitly approved and run by the administrator.
-SUDOERS="/etc/sudoers.d/dyssh-ai-agent"
-if [[ -f "$SUDOERS" ]]; then
-  rm -f "$SUDOERS"
-fi
+# The worker runs as the SSH login user and does not modify sudoers.
 chown root:"$LOGIN_GROUP" "$CONFIG_DIR/agent.env"
+chmod 640 "$CONFIG_DIR/agent.env"
+install -d -m 750 -o "$LOGIN_USER" -g "$LOGIN_GROUP" "$DATA_DIR/jobs" "$DATA_DIR/events"
 
 echo "[4/5] systemd servisi kuruluyor..."
 cat > "$SERVICE" <<EOF
@@ -117,6 +150,7 @@ User=$LOGIN_USER
 Group=$LOGIN_GROUP
 WorkingDirectory=/home/$LOGIN_USER
 Environment=DYSSH_AI_DATA=$DATA_DIR
+Environment=DYSSH_AI_DATABASE=$DATA_DIR/state.sqlite3
 Environment=DYSSH_AI_CONFIG=$CONFIG_DIR/agent.env
 Environment=DYSSH_AI_COMMAND_TIMEOUT=240
 ExecStart=/usr/bin/python3 $APP_DIR/agent.py
@@ -147,9 +181,10 @@ echo
 echo "DYSSH AI Agent kuruldu."
 echo "Servis: $(systemctl is-active dyssh-ai-agent.service)"
 echo "Çalışan kullanıcı: $LOGIN_USER"
-echo "Ağ portu açılmadı; agent yalnızca VM dosya kuyruğunu kullanıyor."
+echo "Ağ portu açılmadı; Android komutları mevcut SSH üzerinden iletiliyor."
 echo "Görev dizini: $DATA_DIR/jobs"
+echo "SQLite: $DATA_DIR/state.sqlite3"
 echo "Model: $NVIDIA_MODEL"
 echo
-echo "Sonraki adım: DYSSH uygulamasını bu servisin görev kuyruğuna bağlamak."
+echo "Sohbet ve görevler SQLite veritabanında kalıcı olarak saklanıyor."
 systemctl --no-pager --full status dyssh-ai-agent.service | sed -n '1,12p'

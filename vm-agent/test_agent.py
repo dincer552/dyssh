@@ -14,6 +14,23 @@ SPEC.loader.exec_module(agent)
 
 
 class AgentSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.old_database = agent.persistence.DATABASE
+        self.old_initialized = agent.persistence._INITIALIZED_DATABASE
+        self.old_jobs, self.old_events = agent.JOBS, agent.EVENTS
+        agent.persistence.DATABASE = self.root / "state.sqlite3"
+        agent.persistence._INITIALIZED_DATABASE = None
+        agent.JOBS = self.root / "jobs"
+        agent.EVENTS = self.root / "events"
+
+    def tearDown(self):
+        agent.persistence.DATABASE = self.old_database
+        agent.persistence._INITIALIZED_DATABASE = None
+        agent.JOBS, agent.EVENTS = self.old_jobs, self.old_events
+        self.temp.cleanup()
+
     def test_redacts_nvidia_key(self):
         text = "NVIDIA_API_KEY=nvapi-abcdefghijklmnopqrstuvwx"
         self.assertNotIn("nvapi-", agent.redact(text))
@@ -58,37 +75,124 @@ class AgentSafetyTests(unittest.TestCase):
 
 
     def test_agent_continues_past_18_steps_until_model_finishes(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            old_jobs, old_events = agent.JOBS, agent.EVENTS
-            try:
-                agent.JOBS = root / "jobs"
-                agent.EVENTS = root / "events"
-                job_id = "12345678-1234-5678-1234-567812345678"
-                job = {"id": job_id, "status": "queued", "step": 0, "prompt": "19 adımı geçerek tamamla",
-                       "cancel_requested": False, "reply": "", "plan": []}
-                responses = []
-                for index in range(19):
-                    responses.append({
-                        "content": "",
-                        "tool_calls": [{
-                            "id": f"call-{index}",
-                            "function": {"name": "run_command",
-                                         "arguments": json.dumps({"command": f"echo {index}"})}
-                        }]
-                    })
-                responses.append({"content": "Görev 19 adımdan sonra tamamlandı.", "tool_calls": []})
-                with patch.object(agent, "load_config", return_value={}), \
-                     patch.object(agent, "cancelled", return_value=False), \
-                     patch.object(agent, "nvidia_call", side_effect=responses), \
-                     patch.object(agent, "execute_tool", return_value='{"exit_code": 0, "output": "ok"}'):
-                    agent.run_agent(job)
-                saved = agent.read_job(job_id)
-                self.assertEqual(saved["status"], "completed")
-                self.assertEqual(saved["step"], 20)
-                self.assertIn("tamamlandı", saved["reply"])
-            finally:
-                agent.JOBS, agent.EVENTS = old_jobs, old_events
+        created = agent.submit("19 adımı geçerek tamamla")
+        job = agent.read_job(created["id"])
+        responses = []
+        for index in range(19):
+            responses.append({
+                "content": "",
+                "tool_calls": [{
+                    "id": f"call-{index}",
+                    "function": {"name": "run_command",
+                                 "arguments": json.dumps({"command": f"echo {index}"})}
+                }]
+            })
+        responses.append({"content": "Görev 19 adımdan sonra tamamlandı.", "tool_calls": []})
+        with patch.object(agent, "load_config", return_value={}), \
+             patch.object(agent, "cancelled", return_value=False), \
+             patch.object(agent, "nvidia_call", side_effect=responses), \
+             patch.object(agent, "execute_tool", return_value='{"exit_code": 0, "output": "ok"}'):
+            agent.run_agent(job)
+        saved = agent.read_job(created["id"])
+        self.assertEqual(saved["status"], "completed")
+        self.assertEqual(saved["step"], 20)
+        self.assertIn("tamamlandı", saved["reply"])
+
+    def test_interrupted_tool_is_not_replayed_after_checkpoint_recovery(self):
+        created = agent.submit("Yarım kalmış komut durumunu güvenle kurtar")
+        job = agent.read_job(created["id"])
+        call = {
+            "id": "uncertain-call",
+            "type": "function",
+            "function": {
+                "name": "run_command",
+                "arguments": json.dumps({"command": "touch /tmp/uncertain-state"}),
+            },
+        }
+        job["status"] = "running"
+        job["messages"] = [
+            {"role": "system", "content": "SYSTEM"},
+            {"role": "user", "content": job["prompt"]},
+            {"role": "assistant", "content": "", "tool_calls": [call]},
+        ]
+        job["inflight_tool_call_id"] = call["id"]
+        job["tool_cursor"] = 0
+        agent.update_job(job, checkpoint=True, reason="tool_started")
+        agent.persistence.recover_interrupted_tasks()
+
+        with patch.object(agent, "load_config", return_value={}), \
+             patch.object(agent, "cancelled", return_value=False), \
+             patch.object(agent, "nvidia_call", return_value={
+                 "content": "Önceki komutun durumu güvenle incelendi.",
+                 "tool_calls": [],
+             }), \
+             patch.object(agent, "execute_tool") as execute:
+            agent.run_agent(agent.read_job(created["id"]))
+
+        saved = agent.read_job(created["id"])
+        self.assertEqual(saved["status"], "completed")
+        execute.assert_not_called()
+        self.assertTrue(any(
+            "yeniden çalıştırılmadı" in item["message"]
+            for item in agent.status(created["id"])["events"]
+        ))
+
+    def test_chat_memory_is_summarized_with_nim_and_stays_within_its_chat(self):
+        chat = agent.persistence.create_conversation("Uzun bağlam")
+        for index in range(10):
+            agent.persistence.add_message(chat["id"], "user", f"İstek {index}")
+            agent.persistence.add_message(chat["id"], "assistant", f"Yanıt {index}")
+        other_chat = agent.persistence.create_conversation("Başka sohbet")
+        agent.persistence.add_message(other_chat["id"], "user", "Başka bağlam")
+        task = agent.submit("Sohbet içinde devam et", conversation_id=chat["id"])
+        responses = [
+            {"content": "Önceki işler özetlendi.", "tool_calls": []},
+            {"content": "Görev tamamlandı.", "tool_calls": []},
+        ]
+
+        with patch.object(agent, "load_config", return_value={}), \
+             patch.object(agent, "cancelled", return_value=False), \
+             patch.object(agent, "nvidia_call", side_effect=responses) as model:
+            agent.run_agent(agent.read_job(task["id"]))
+
+        self.assertEqual(model.call_count, 2)
+        self.assertFalse(model.call_args_list[0].kwargs["with_tools"])
+        self.assertIn("Önceki işler özetlendi.", agent.persistence.get_conversation(chat["id"])["memory_summary"])
+        self.assertEqual(agent.persistence.get_conversation(other_chat["id"])["memory_summary"], "")
+
+    def test_chat_task_api_supports_crud_status_checkpoints_and_pagination(self):
+        created = agent._api({"action": "chat.create", "title": "API sohbeti"})
+        chat_id = created["chat"]["id"]
+        second = agent._api({"action": "chat.create", "title": "Diğer sohbet"})["chat"]["id"]
+        for index in range(7):
+            agent.persistence.add_message(chat_id, "user", f"Mesaj {index}")
+
+        page = agent._api({"action": "chat.messages", "chat_id": chat_id, "limit": 3})
+        older = agent._api({
+            "action": "chat.messages",
+            "chat_id": chat_id,
+            "before": page["before"],
+            "limit": 3,
+        })
+        task = agent._api({
+            "action": "task.submit",
+            "chat_id": chat_id,
+            "prompt": "Kontrol görevi",
+        })["task"]
+        state = agent._api({"action": "chat.get", "chat_id": chat_id})
+        cancelled = agent._api({"action": "task.cancel", "task_id": task["id"]})
+        checkpoints = agent._api({"action": "task.checkpoints", "task_id": task["id"]})
+
+        self.assertEqual([item["content"] for item in page["messages"]], ["Mesaj 4", "Mesaj 5", "Mesaj 6"])
+        self.assertTrue(page["has_more"])
+        self.assertEqual([item["content"] for item in older["messages"]], ["Mesaj 1", "Mesaj 2", "Mesaj 3"])
+        self.assertEqual(state["chat"]["id"], chat_id)
+        self.assertEqual(len(state["tasks"]), 1)
+        self.assertEqual(cancelled["status"], "cancellation_requested")
+        self.assertTrue(checkpoints["checkpoints"])
+        self.assertNotEqual(chat_id, second)
+        self.assertTrue(agent._api({"action": "chat.delete", "chat_id": second})["deleted"])
+        self.assertTrue(agent._api({"action": "task.delete", "task_id": task["id"]})["deleted"])
 
 
 
@@ -141,24 +245,15 @@ class AgentSafetyTests(unittest.TestCase):
         self.assertEqual(compacted[-2]["role"], "assistant")
 
     def test_empty_model_reply_is_not_marked_completed(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            old_jobs, old_events = agent.JOBS, agent.EVENTS
-            try:
-                agent.JOBS = root / "jobs"
-                agent.EVENTS = root / "events"
-                job_id = "22345678-1234-5678-1234-567812345678"
-                job = {"id": job_id, "status": "queued", "step": 0, "prompt": "Boş yanıtı test et",
-                       "cancel_requested": False, "reply": "", "plan": []}
-                with patch.object(agent, "load_config", return_value={}), \
-                     patch.object(agent, "cancelled", return_value=False), \
-                     patch.object(agent, "nvidia_call", return_value={"content": "", "tool_calls": []}):
-                    agent.run_agent(job)
-                saved = agent.read_job(job_id)
-                self.assertEqual(saved["status"], "failed")
-                self.assertIn("boş yanıt", saved["reply"])
-            finally:
-                agent.JOBS, agent.EVENTS = old_jobs, old_events
+        created = agent.submit("Boş yanıtı test et")
+        job = agent.read_job(created["id"])
+        with patch.object(agent, "load_config", return_value={}), \
+             patch.object(agent, "cancelled", return_value=False), \
+             patch.object(agent, "nvidia_call", return_value={"content": "", "tool_calls": []}):
+            agent.run_agent(job)
+        saved = agent.read_job(created["id"])
+        self.assertEqual(saved["status"], "failed")
+        self.assertIn("boş yanıt", saved["reply"])
 
     def test_nvidia_retries_transient_rate_limit(self):
         import io
@@ -181,39 +276,29 @@ class AgentSafetyTests(unittest.TestCase):
 
 
     def test_repeated_read_tool_loop_is_interrupted(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            old_jobs, old_events = agent.JOBS, agent.EVENTS
-            try:
-                agent.JOBS = root / "jobs"
-                agent.EVENTS = root / "events"
-                job_id = "32345678-1234-5678-1234-567812345678"
-                job = {"id": job_id, "status": "queued", "step": 0,
-                       "prompt": "Aynı dosyayı tekrar tekrar okuma döngüsünü durdur",
-                       "cancel_requested": False, "reply": "", "plan": []}
-                responses = []
-                for index in range(6):
-                    responses.append({
-                        "content": "",
-                        "tool_calls": [{
-                            "id": f"read-{index}",
-                            "function": {"name": "read_file",
-                                         "arguments": json.dumps({"path": "/tmp/probe.txt"})}
-                        }]
-                    })
-                responses.append({"content": "Tekrarlanan okuma döngüsü engellendi.", "tool_calls": []})
-                with patch.object(agent, "load_config", return_value={}), \
-                     patch.object(agent, "cancelled", return_value=False), \
-                     patch.object(agent, "nvidia_call", side_effect=responses), \
-                     patch.object(agent, "execute_tool", return_value='{"content": "ok"}') as tool:
-                    agent.run_agent(job)
-                saved = agent.read_job(job_id)
-                self.assertEqual(saved["status"], "completed")
-                self.assertEqual(tool.call_count, 5)
-                events = agent.status(job_id)["events"]
-                self.assertTrue(any("tekrar sınırına" in item["message"] for item in events))
-            finally:
-                agent.JOBS, agent.EVENTS = old_jobs, old_events
+        created = agent.submit("Aynı dosyayı tekrar tekrar okuma döngüsünü durdur")
+        job = agent.read_job(created["id"])
+        responses = []
+        for index in range(6):
+            responses.append({
+                "content": "",
+                "tool_calls": [{
+                    "id": f"read-{index}",
+                    "function": {"name": "read_file",
+                                 "arguments": json.dumps({"path": "/tmp/probe.txt"})}
+                }]
+            })
+        responses.append({"content": "Tekrarlanan okuma döngüsü engellendi.", "tool_calls": []})
+        with patch.object(agent, "load_config", return_value={}), \
+             patch.object(agent, "cancelled", return_value=False), \
+             patch.object(agent, "nvidia_call", side_effect=responses), \
+             patch.object(agent, "execute_tool", return_value='{"content": "ok"}') as tool:
+            agent.run_agent(job)
+        saved = agent.read_job(created["id"])
+        self.assertEqual(saved["status"], "completed")
+        self.assertEqual(tool.call_count, 5)
+        events = agent.status(created["id"])["events"]
+        self.assertTrue(any("tekrar sınırına" in item["message"] for item in events))
 
 
 

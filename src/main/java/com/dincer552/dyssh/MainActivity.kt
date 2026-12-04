@@ -13,6 +13,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -40,6 +41,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -285,8 +288,16 @@ private fun MainScreen(
                 profile = profiles.firstOrNull(),
                 snapshot = aiSnapshot,
                 onSend = { server, prompt -> aiController.send(server, prompt) },
-                onCancel = { aiController.cancel() },
-                onClear = { aiController.clearHistory() }
+                onCreateChat = { aiController.createChat() },
+                onSelectChat = { aiController.selectChat(it) },
+                onRenameChat = { aiController.renameChat(it) },
+                onDeleteChat = { aiController.deleteChat() },
+                onRefresh = { aiController.refreshChats() },
+                onSelectTask = { aiController.selectTask(it) },
+                onCancelTask = { aiController.cancelTask(it) },
+                onResumeTask = { aiController.resumeTask(it) },
+                onDeleteTask = { aiController.deleteTask(it) },
+                onLoadOlder = { aiController.loadOlderMessages() }
             )
 
             Column(
@@ -422,8 +433,16 @@ private fun AiCommandPanel(
     profile: SshServerProfile?,
     snapshot: AiAgentController.Snapshot,
     onSend: (SshServerProfile?, String) -> Unit,
-    onCancel: () -> Unit,
-    onClear: () -> Unit
+    onCreateChat: () -> Unit,
+    onSelectChat: (String) -> Unit,
+    onRenameChat: (String) -> Unit,
+    onDeleteChat: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelectTask: (String) -> Unit,
+    onCancelTask: (String) -> Unit,
+    onResumeTask: (String) -> Unit,
+    onDeleteTask: (String) -> Unit,
+    onLoadOlder: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -432,13 +451,24 @@ private fun AiCommandPanel(
     }
     var prompt by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
+    var chatMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteChatDialog by remember { mutableStateOf(false) }
+    var deleteTaskCandidate by remember { mutableStateOf<AiTask?>(null) }
+    var renameText by remember(snapshot.selectedChatId) {
+        mutableStateOf(snapshot.chats.firstOrNull { it.id == snapshot.selectedChatId }?.title.orEmpty())
+    }
     var answerFontSize by remember {
         mutableFloatStateOf(aiPrefs.getFloat("answer_font_size", 15f).coerceIn(12f, 28f))
     }
-    val latestAnswer = snapshot.lines.lastOrNull {
-        it.startsWith("AI:") || it.startsWith("SONUÇ:") || it.startsWith("HATA:")
+    val selectedChat = snapshot.chats.firstOrNull { it.id == snapshot.selectedChatId }
+    val selectedTask = snapshot.tasks.firstOrNull { it.id == snapshot.selectedTaskId }
+    val latestAnswer = snapshot.messages.lastOrNull { it.role == "assistant" }?.content
+    val fullHistory = snapshot.messages.joinToString("\n\n") {
+        "${if (it.role == "user") "SEN" else "AI"}:\n${it.content}"
     }
-    val fullHistory = snapshot.lines.joinToString("\n")
+    val activeTasks = snapshot.tasks.filter { it.status in setOf("queued", "running", "resuming") }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -456,14 +486,137 @@ private fun AiCommandPanel(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text("AI VM YÖNETİCİSİ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("ZeroClaw ops · SSH üzerinden güvenli bağlantı", color = AppMuted, fontSize = 9.sp)
+                    Text("NVIDIA NIM · kalıcı görevler · SSH", color = AppMuted, fontSize = 9.sp)
                 }
                 Text(
-                    if (snapshot.busy) "● ÇALIŞIYOR" else "● HAZIR",
+                    if (activeTasks.isNotEmpty()) "● ${activeTasks.size} AKTİF" else "● HAZIR",
                     color = if (snapshot.busy) Color(0xFFFFC56D) else AppGreen,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = { chatMenuExpanded = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        "☰  ${selectedChat?.title ?: "Sohbet seç"}",
+                        maxLines = 1,
+                        color = Color.White,
+                        fontSize = 11.sp
+                    )
+                }
+                DropdownMenu(
+                    expanded = chatMenuExpanded,
+                    onDismissRequest = { chatMenuExpanded = false }
+                ) {
+                    snapshot.chats.forEach { chat ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(chat.title, maxLines = 1)
+                                    Text(
+                                        "${chat.taskCount} görev · ${chat.lastMessage.orEmpty().take(52)}",
+                                        maxLines = 1,
+                                        color = AppMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            },
+                            onClick = {
+                                chatMenuExpanded = false
+                                onSelectChat(chat.id)
+                            }
+                        )
+                    }
+                }
+                TextButton(onClick = onCreateChat) { Text("+ YENİ", fontSize = 9.sp) }
+                Box {
+                    TextButton(onClick = { moreMenuExpanded = true }) { Text("⋮") }
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Yeniden adlandır") },
+                            enabled = selectedChat != null,
+                            onClick = {
+                                renameText = selectedChat?.title.orEmpty()
+                                showRenameDialog = true
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sohbeti ve görevleri sil", color = Color(0xFFFF8A80)) },
+                            enabled = selectedChat != null,
+                            onClick = {
+                                showDeleteChatDialog = true
+                                moreMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Yenile") },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onRefresh()
+                            }
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    "${selectedChat?.taskCount ?: 0} görev · ${activeTasks.size} aktif",
+                    color = AppGreen,
+                    fontSize = 9.sp
+                )
+                Text("•", color = AppMuted, fontSize = 9.sp)
+                Text(
+                    snapshot.status,
+                    modifier = Modifier.weight(1f),
+                    color = if (snapshot.busy) Color(0xFFFFC56D) else AppMuted,
+                    fontSize = 9.sp,
+                    maxLines = 2
+                )
+                if (snapshot.busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.width(13.dp).height(13.dp),
+                        strokeWidth = 2.dp,
+                        color = Color(0xFFFFC56D)
+                    )
+                }
+            }
+            snapshot.tasks.take(2).forEach { task ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectTask(task.id) }
+                        .padding(vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        taskStatusLabel(task),
+                        color = taskStatusColor(task.status),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        task.progress.ifBlank { task.prompt },
+                        modifier = Modifier.weight(1f),
+                        color = AppMuted,
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                }
             }
             OutlinedTextField(
                 value = prompt,
@@ -475,7 +628,6 @@ private fun AiCommandPanel(
                 minLines = 2,
                 maxLines = 3,
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
-                enabled = !snapshot.busy,
                 shape = RoundedCornerShape(10.dp)
             )
             Row(
@@ -483,42 +635,26 @@ private fun AiCommandPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (snapshot.busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.width(14.dp).height(14.dp),
-                        strokeWidth = 2.dp,
-                        color = Color(0xFFFFC56D)
-                    )
+                if (selectedTask != null && selectedTask.status in setOf("queued", "running", "resuming")) {
+                    OutlinedButton(
+                        onClick = { onCancelTask(selectedTask.id) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp)
+                    ) { Text("DURDUR", fontSize = 9.sp) }
                 }
-                Text(
-                    snapshot.status,
-                    modifier = Modifier.weight(1f),
-                    color = if (snapshot.busy) Color(0xFFFFC56D) else AppMuted,
-                    fontSize = 10.sp,
-                    maxLines = 2
-                )
-                if (snapshot.busy) {
-                    OutlinedButton(onClick = onCancel, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
-                        Text("İPTAL", fontSize = 9.sp)
-                    }
-                } else {
-                    Button(
-                        onClick = {
-                            onSend(profile, prompt)
-                            prompt = ""
-                        },
-                        enabled = profile != null && prompt.isNotBlank(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text("GÖNDER  ➜", fontSize = 10.sp)
-                    }
-                }
+                Button(
+                    onClick = {
+                        onSend(profile, prompt)
+                        prompt = ""
+                    },
+                    enabled = profile != null && prompt.isNotBlank(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                ) { Text("GÖNDER  ➜", fontSize = 10.sp) }
             }
-            if (snapshot.lines.isNotEmpty()) {
+            if (snapshot.messages.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 116.dp)
+                        .heightIn(max = 132.dp)
                         .clickable { expanded = true }
                         .padding(vertical = 3.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -528,21 +664,23 @@ private fun AiCommandPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("SON YANIT · Büyütmek için dokun", color = AppGreen, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Text("SOHBET GEÇMİŞİ · Büyütmek için dokun", color = AppGreen, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                         Text("⛶", color = AppGreen, fontSize = 16.sp)
                     }
-                    Text(
-                        latestAnswer ?: snapshot.lines.takeLast(3).joinToString("\n"),
-                        color = if (latestAnswer?.startsWith("HATA") == true) Color(0xFFFF8A80) else AppMuted,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        maxLines = 5
-                    )
+                    snapshot.messages.takeLast(3).forEach { message ->
+                        Text(
+                            "${if (message.role == "user") "SEN" else "AI"}: ${message.content}",
+                            color = if (message.role == "user") AppGreen else Color.White,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 2
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val text = latestAnswer ?: snapshot.lines.takeLast(1).joinToString("\n")
+                            val text = latestAnswer.orEmpty()
                             clipboard.setText(AnnotatedString(text))
                             Toast.makeText(context, "Son yanıt kopyalandı.", Toast.LENGTH_SHORT).show()
                         },
@@ -562,8 +700,6 @@ private fun AiCommandPanel(
         }
     }
 
-    var showClearConfirmation by remember { mutableStateOf(false) }
-
     if (expanded) {
         Dialog(
             onDismissRequest = { expanded = false },
@@ -575,7 +711,7 @@ private fun AiCommandPanel(
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     VmMiniStatusBar(profile = profile)
                     Row(
@@ -584,15 +720,32 @@ private fun AiCommandPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("AI YANITLARI", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(selectedChat?.title ?: "AI SOHBETİ", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text(snapshot.status, color = AppMuted, fontSize = 11.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { showClearConfirmation = true }, enabled = snapshot.lines.isNotEmpty()) {
-                                Text("TEMİZLE", color = Color(0xFFFF8A80))
-                            }
+                            TextButton(onClick = onCreateChat) { Text("+ YENİ") }
                             TextButton(onClick = { expanded = false }) { Text("KAPAT") }
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                renameText = selectedChat?.title.orEmpty()
+                                showRenameDialog = true
+                            },
+                            enabled = selectedChat != null,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) { Text("YENİDEN ADLANDIR", fontSize = 9.sp) }
+                        OutlinedButton(
+                            onClick = { showDeleteChatDialog = true },
+                            enabled = selectedChat != null,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) { Text("SOHBETİ SİL", color = Color(0xFFFF8A80), fontSize = 9.sp) }
+                        OutlinedButton(
+                            onClick = onRefresh,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) { Text("YENİLE", fontSize = 9.sp) }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -621,7 +774,7 @@ private fun AiCommandPanel(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val text = latestAnswer ?: snapshot.lines.takeLast(1).joinToString("\n")
+                                val text = latestAnswer.orEmpty()
                                 clipboard.setText(AnnotatedString(text))
                                 Toast.makeText(context, "Son yanıt kopyalandı.", Toast.LENGTH_SHORT).show()
                             },
@@ -633,24 +786,93 @@ private fun AiCommandPanel(
                                 Toast.makeText(context, "Tüm konuşma kopyalandı.", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("TÜMÜNÜ KOPYALA", fontSize = 10.sp) }
+                        ) { Text("YÜKLÜ MESAJLARI KOPYALA", fontSize = 10.sp) }
                     }
-                    androidx.compose.foundation.lazy.LazyColumn(
+                    if (snapshot.hasOlderMessages) {
+                        TextButton(onClick = onLoadOlder, modifier = Modifier.fillMaxWidth()) {
+                            Text("DAHA ESKİ MESAJLARI YÜKLE", fontSize = 10.sp)
+                        }
+                    }
+                    LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        items(snapshot.lines) { line ->
-                            Text(
-                                line,
-                                color = when {
-                                    line.startsWith("HATA") -> Color(0xFFFF8A80)
-                                    line.startsWith("AI:") -> Color.White
-                                    line.startsWith("SEN:") -> AppGreen
-                                    else -> AppMuted
-                                },
-                                fontSize = answerFontSize.sp,
-                                lineHeight = (answerFontSize * 1.35f).sp
-                            )
+                        items(snapshot.messages, key = { it.id }) { message ->
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    if (message.role == "user") "SEN" else "NEMOTRON",
+                                    color = if (message.role == "user") AppGreen else Color(0xFF80D6FF),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    message.content,
+                                    color = Color.White,
+                                    fontSize = answerFontSize.sp,
+                                    lineHeight = (answerFontSize * 1.35f).sp
+                                )
+                                if (message.truncated) {
+                                    Text("Bu ileti ekranda kısaltıldı.", color = AppMuted, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                    }
+                    if (snapshot.tasks.isNotEmpty()) {
+                        Text("GÖREVLER", color = AppGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 142.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            snapshot.tasks.forEach { task ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectTask(task.id) }
+                                        .padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        taskStatusLabel(task),
+                                        color = taskStatusColor(task.status),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.width(105.dp)
+                                    )
+                                    Text(
+                                        task.prompt,
+                                        modifier = Modifier.weight(1f),
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                    TextButton(onClick = { deleteTaskCandidate = task }) {
+                                        Text("SİL", color = Color(0xFFFF8A80), fontSize = 8.sp)
+                                    }
+                                }
+                                if (task.id == snapshot.selectedTaskId) {
+                                    Text(
+                                        task.progress.ifBlank { task.reply },
+                                        color = AppMuted,
+                                        fontSize = 10.sp
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (task.status in setOf("queued", "running", "resuming")) {
+                                            TextButton(onClick = { onCancelTask(task.id) }) { Text("DURDUR") }
+                                        } else if (task.status in setOf("failed", "cancelled")) {
+                                            TextButton(onClick = { onResumeTask(task.id) }) { Text("CHECKPOINT'TEN DEVAM") }
+                                        }
+                                        Text("${snapshot.checkpoints.size} checkpoint", color = AppMuted, fontSize = 9.sp)
+                                    }
+                                    snapshot.taskEvents.takeLast(3).forEach { event ->
+                                        Text(
+                                            "• ${event.message}",
+                                            color = AppMuted,
+                                            fontSize = 9.sp,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -660,25 +882,20 @@ private fun AiCommandPanel(
                         placeholder = { Text("VM'ye yeni komut yaz…") },
                         minLines = 2,
                         maxLines = 4,
-                        enabled = !snapshot.busy,
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (snapshot.busy) {
-                            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("İŞLEMİ İPTAL ET") }
-                        } else {
-                            Button(
-                                onClick = {
-                                    onSend(profile, prompt)
-                                    prompt = ""
-                                },
-                                enabled = profile != null && prompt.isNotBlank(),
-                                modifier = Modifier.weight(1f)
-                            ) { Text("KOMUTU GÖNDER") }
-                        }
+                        Button(
+                            onClick = {
+                                onSend(profile, prompt)
+                                prompt = ""
+                            },
+                            enabled = profile != null && prompt.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("GÖREVİ GÖNDER") }
                         OutlinedButton(onClick = { expanded = false }) { Text("KAPAT") }
                     }
                 }
@@ -686,23 +903,79 @@ private fun AiCommandPanel(
         }
     }
 
-    if (showClearConfirmation) {
+    if (showRenameDialog) {
         AlertDialog(
-            onDismissRequest = { showClearConfirmation = false },
-            title = { Text("Konuşma temizlensin mi?") },
-            text = { Text("AI penceresindeki kayıtlı konuşma geçmişi silinecek. VM'de devam eden görev iptal edilmeyecek.") },
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Sohbeti yeniden adlandır") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it.take(80) },
+                    label = { Text("Sohbet adı") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (renameText.isNotBlank()) onRenameChat(renameText.trim())
+                        showRenameDialog = false
+                    }
+                ) { Text("KAYDET") }
+            },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("İPTAL") } },
+            containerColor = AppPanel
+        )
+    }
+    if (showDeleteChatDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteChatDialog = false },
+            title = { Text("Sohbet silinsin mi?") },
+            text = { Text("Bu sohbetin mesajları, görevleri, işlem geçmişi ve checkpoint'leri VM veritabanından silinir. Çalışan görevler sonlandırılır.") },
             confirmButton = {
                 TextButton(onClick = {
-                    onClear()
-                    showClearConfirmation = false
-                }) { Text("TEMİZLE", color = Color(0xFFFF8A80)) }
+                    onDeleteChat()
+                    showDeleteChatDialog = false
+                }) { Text("SİL", color = Color(0xFFFF8A80)) }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirmation = false }) { Text("VAZGEÇ") }
+                TextButton(onClick = { showDeleteChatDialog = false }) { Text("VAZGEÇ") }
             },
             containerColor = AppPanel
         )
     }
+    deleteTaskCandidate?.let { task ->
+        AlertDialog(
+            onDismissRequest = { deleteTaskCandidate = null },
+            title = { Text("Görev silinsin mi?") },
+            text = { Text("Görevin mesajı, olayları ve checkpoint'leri silinir.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteTask(task.id)
+                    deleteTaskCandidate = null
+                }) { Text("SİL", color = Color(0xFFFF8A80)) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTaskCandidate = null }) { Text("İPTAL") } },
+            containerColor = AppPanel
+        )
+    }
+}
+
+private fun taskStatusLabel(task: AiTask): String = when (task.status) {
+    "queued" -> "BEKLİYOR"
+    "running" -> "ÇALIŞIYOR · ${task.step}"
+    "resuming" -> "DEVAM EDİYOR"
+    "completed" -> "TAMAMLANDI"
+    "failed" -> "HATA"
+    "cancelled" -> "DURDURULDU"
+    else -> task.status.uppercase()
+}
+
+private fun taskStatusColor(status: String): Color = when (status) {
+    "completed" -> AppGreen
+    "failed" -> Color(0xFFFF8A80)
+    "cancelled" -> AppMuted
+    else -> Color(0xFFFFC56D)
 }
 
 @Composable

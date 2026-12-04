@@ -230,10 +230,12 @@ class SshConnectionManager(context: Context) {
     fun executeCommand(
         command: String,
         timeoutMs: Int = 20_000,
+        maxOutputBytes: Int = 10_485_760,
         callback: (Result<String>) -> Unit
     ) {
         require(command.isNotBlank()) { "SSH komutu boş olamaz." }
         require(command.length <= 16_384) { "SSH komutu çok uzun." }
+        require(maxOutputBytes in 1024..10_485_760) { "SSH komut çıktısı sınırı geçersiz." }
         execCommandScheduled = true
         executor.execute {
             var channel: ChannelExec? = null
@@ -268,7 +270,7 @@ class SshConnectionManager(context: Context) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count > 0) {
-                            if (output.size() + count > 10_485_760) {
+                            if (output.size() + count > maxOutputBytes) {
                                 throw IOException("SSH komut çıktısı izin verilen sınırı aştı.")
                             }
                             output.write(buffer, 0, count)
@@ -278,7 +280,7 @@ class SshConnectionManager(context: Context) {
                         while (input.available() > 0) {
                             val count = input.read(buffer)
                             if (count <= 0) break
-                            if (output.size() + count > 10_485_760) {
+                            if (output.size() + count > maxOutputBytes) {
                                 throw IOException("SSH komut çıktısı izin verilen sınırı aştı.")
                             }
                             output.write(buffer, 0, count)

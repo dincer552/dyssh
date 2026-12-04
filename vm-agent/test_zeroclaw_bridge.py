@@ -77,7 +77,7 @@ class ZeroClawBridgeTests(unittest.TestCase):
 
     def test_rejects_oversized_prompt_before_pairing(self):
         with patch.object(bridge, "_pair_gateway") as pair:
-            with self.assertRaisesRegex(bridge.BridgeError, "8 KB"):
+            with self.assertRaisesRegex(bridge.BridgeError, "16 KB"):
                 bridge.ask("x" * (bridge.MAX_PROMPT_BYTES + 1))
         pair.assert_not_called()
 
