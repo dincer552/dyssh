@@ -339,8 +339,26 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _extract_action_logs(archive: bytes) -> str:
+    if not zipfile.is_zipfile(io.BytesIO(archive)):
+        return archive.decode("utf-8-sig", errors="replace")
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            names = [name for name in bundle.namelist() if not name.endswith("/")][:100]
+            texts = []
+            total = 0
+            for name in names:
+                total += bundle.getinfo(name).file_size
+                if total > 5_000_000:
+                    break
+                texts.append(bundle.read(name).decode("utf-8", errors="replace"))
+    except (zipfile.BadZipFile, OSError, KeyError, RuntimeError):
+        raise GitHubAppError("GitHub Actions log arşivi okunamadı.") from None
+    return "\n".join(texts)
+
+
 def action_logs(config: dict[str, str], owner: str, repository: str, job_id: int) -> dict:
-    if not isinstance(job_id, int) or job_id <= 0:
+    if not isinstance(job_id, int) or isinstance(job_id, bool) or job_id <= 0:
         raise GitHubAppError("Actions job ID geçersiz.")
     token, repo = _repo_token(
         config, owner, repository, {"actions": "read", "metadata": "read"}
@@ -382,20 +400,10 @@ def action_logs(config: dict[str, str], owner: str, repository: str, job_id: int
         raise GitHubAppError("Actions log isteği başarısız veya zaman aşımına uğradı.") from None
     if len(archive) > MAX_LOG_ARCHIVE_BYTES:
         raise GitHubAppError("Actions log arşivi 8 MB sınırını aşıyor.")
-    try:
-        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-            names = [name for name in bundle.namelist() if not name.endswith("/")][:100]
-            texts = []
-            total = 0
-            for name in names:
-                info = bundle.getinfo(name)
-                total += info.file_size
-                if total > 5_000_000:
-                    break
-                texts.append(bundle.read(name).decode("utf-8", errors="replace"))
-    except (zipfile.BadZipFile, OSError, KeyError):
-        raise GitHubAppError("GitHub Actions log arşivi okunamadı.") from None
-    return {"job_id": job_id, "logs": "\n".join(texts)[-MAX_LOG_TEXT_CHARS:]}
+    return {
+        "job_id": job_id,
+        "logs": _extract_action_logs(archive)[-MAX_LOG_TEXT_CHARS:],
+    }
 
 
 def _validate_changes(files: object) -> list[dict[str, str]]:

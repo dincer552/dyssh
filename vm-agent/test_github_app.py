@@ -1,10 +1,28 @@
+import io
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import github_app
 
 
 class GitHubAppSafetyTests(unittest.TestCase):
+    def test_extracts_plain_text_actions_logs(self):
+        archive = b"\xef\xbb\xbfBuild completed successfully"
+        self.assertEqual(
+            github_app._extract_action_logs(archive),
+            "Build completed successfully",
+        )
+
+    def test_extracts_actions_logs_from_zip(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr("job.txt", "Build completed successfully")
+        self.assertEqual(
+            github_app._extract_action_logs(archive.getvalue()),
+            "Build completed successfully",
+        )
+
     def test_rejects_secret_paths_and_workflow_writes(self):
         for path in (
             "../outside.txt",
