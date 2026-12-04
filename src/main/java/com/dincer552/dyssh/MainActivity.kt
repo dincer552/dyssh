@@ -716,16 +716,30 @@ private fun AiCommandPanel(
                     VmMiniStatusBar(profile = profile)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(selectedChat?.title ?: "AI SOHBETİ", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(snapshot.status, color = AppMuted, fontSize = 11.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                selectedChat?.title ?: "AI SOHBETİ",
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(snapshot.status, color = AppMuted, fontSize = 11.sp, maxLines = 2)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onCreateChat) { Text("+ YENİ") }
-                            TextButton(onClick = { expanded = false }) { Text("KAPAT") }
+                        TextButton(
+                            onClick = onCreateChat,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Text("+ YENİ", fontSize = 10.sp, maxLines = 1, softWrap = false)
+                        }
+                        TextButton(
+                            onClick = { expanded = false },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Text("KAPAT", fontSize = 10.sp, maxLines = 1, softWrap = false)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
