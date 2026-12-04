@@ -969,7 +969,18 @@ def run_agent(job: dict) -> None:
                 if not isinstance(args, dict):
                     raise ValueError("Araç argümanları JSON nesnesi olmalı.")
 
-                if name in {"run_command", "write_file", "read_file", "list_directory"}:
+                if name in {
+                    "run_command",
+                    "write_file",
+                    "read_file",
+                    "list_directory",
+                    "github_list_repositories",
+                    "github_list_files",
+                    "github_read_file",
+                    "github_actions_runs",
+                    "github_action_logs",
+                    "github_commit_files",
+                }:
                     fingerprint = json.dumps(
                         {"name": name, "args": args},
                         sort_keys=True,

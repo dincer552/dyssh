@@ -346,6 +346,40 @@ class AgentSafetyTests(unittest.TestCase):
         events = agent.status(created["id"])["events"]
         self.assertTrue(any("tekrar sınırına" in item["message"] for item in events))
 
+    def test_repeated_github_commit_tool_is_limited(self):
+        created = agent.submit("Aynı GitHub commit çağrısını tekrarlama")
+        job = agent.read_job(created["id"])
+        args = {
+            "owner": "dincer552",
+            "repository": "dyssh",
+            "message": "Update file",
+            "files": [{"path": "src/Feature.kt", "content": "class Feature"}],
+        }
+        responses = [
+            {
+                "content": "",
+                "tool_calls": [{
+                    "id": f"commit-{index}",
+                    "function": {
+                        "name": "github_commit_files",
+                        "arguments": json.dumps(args),
+                    },
+                }],
+            }
+            for index in range(4)
+        ]
+        responses.append({"content": "Tekrarlanan commit engellendi.", "tool_calls": []})
+        with patch.object(agent, "load_config", return_value={}), \
+             patch.object(agent, "cancelled", return_value=False), \
+             patch.object(agent, "nvidia_call", side_effect=responses), \
+             patch.object(agent, "execute_tool", return_value='{"commit": "ok"}') as tool:
+            agent.run_agent(job)
+
+        self.assertEqual(agent.read_job(created["id"])["status"], "completed")
+        self.assertEqual(tool.call_count, agent.MAX_IDENTICAL_MUTATIONS)
+        events = agent.status(created["id"])["events"]
+        self.assertTrue(any("tekrar sınırına" in item["message"] for item in events))
+
 
 
 if __name__ == "__main__":
