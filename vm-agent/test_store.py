@@ -38,6 +38,27 @@ class ConversationStoreTests(unittest.TestCase):
         self.assertNotEqual(first_task["id"], first["id"])
         self.assertNotEqual(second_task["id"], second["id"])
 
+    def test_chat_list_reports_latest_task_status_with_all_statuses(self):
+        chat = store.create_conversation("Durum etiketleri")
+        first = store.create_task(chat["id"], "Tamamlanan görev")
+        first["status"] = "completed"
+        store.update_task(first)
+
+        failed = store.create_task(chat["id"], "Başarısız görev")
+        failed["status"] = "failed"
+        store.update_task(failed)
+
+        listed = next(item for item in store.list_conversations() if item["id"] == chat["id"])
+        self.assertEqual(listed["latest_task_status"], "failed")
+        self.assertEqual(listed["task_count"], 2)
+        self.assertEqual(listed["active_task_count"], 0)
+
+        failed["status"] = "running"
+        store.update_task(failed)
+        listed = next(item for item in store.list_conversations() if item["id"] == chat["id"])
+        self.assertEqual(listed["latest_task_status"], "running")
+        self.assertEqual(listed["active_task_count"], 1)
+
     def test_task_checkpoint_and_events_survive_reopening_database(self):
         chat = store.create_conversation()
         task = store.create_task(chat["id"], "Uzun görev")

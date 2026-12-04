@@ -18,7 +18,8 @@ data class AiConversation(
     val title: String,
     val lastMessage: String?,
     val taskCount: Int,
-    val activeTaskCount: Int
+    val activeTaskCount: Int,
+    val latestTaskStatus: String? = null
 )
 
 data class AiChatMessage(
@@ -348,7 +349,8 @@ class AiAgentController(
                         if (it.id == chatId) {
                             it.copy(
                                 taskCount = tasks.size,
-                                activeTaskCount = tasks.count { task -> task.status in ACTIVE_STATUSES }
+                                activeTaskCount = tasks.count { task -> task.status in ACTIVE_STATUSES },
+                                latestTaskStatus = tasks.maxByOrNull { it.createdAt }?.status
                             )
                         } else it
                     },
@@ -523,7 +525,8 @@ class AiAgentController(
             title = item.optString("title", "Sohbet"),
             lastMessage = item.optString("last_message").takeUnless { it.isBlank() || it == "null" },
             taskCount = item.optInt("task_count"),
-            activeTaskCount = item.optInt("active_task_count")
+            activeTaskCount = item.optInt("active_task_count"),
+            latestTaskStatus = item.optString("latest_task_status").takeUnless { it.isBlank() || it == "null" }
         )
     }
 

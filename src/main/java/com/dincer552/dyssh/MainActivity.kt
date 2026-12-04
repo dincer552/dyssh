@@ -642,20 +642,34 @@ private fun AiCommandPanel(
                                                 maxLines = 1
                                             )
                                         }
-                                        when {
-                                            chat.activeTaskCount > 0 -> Surface(
-                                                color = Color(0xFFD9EAFB),
+                                        val chatStatus = chat.latestTaskStatus
+                                            ?: if (chat.activeTaskCount > 0) "running" else null
+                                        when (chatStatus) {
+                                            "queued", "running", "resuming" -> Surface(
+                                                color = Color(0xFFD1E5F3),
                                                 shape = RoundedCornerShape(20.dp)
                                             ) {
-                                                Text("Çalışıyor", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF2366A5), fontSize = 9.sp)
+                                                Text("Çalışıyor", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF2366A5), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                                             }
-                                            chat.taskCount > 0 -> Surface(
-                                                color = Color(0xFFD7F1E4),
+                                            "completed" -> Surface(
+                                                color = Color(0xFFCEEAD7),
                                                 shape = RoundedCornerShape(20.dp)
                                             ) {
-                                                Text("Tamamlandı", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF168255), fontSize = 9.sp)
+                                                Text("Tamamlandı", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF168255), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                                             }
-                                            chat.id == snapshot.selectedChatId -> Surface(
+                                            "failed" -> Surface(
+                                                color = Color(0xFFFBE1E1),
+                                                shape = RoundedCornerShape(20.dp)
+                                            ) {
+                                                Text("Hata", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFFB43C3C), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                            "cancelled" -> Surface(
+                                                color = Color(0xFFE7E9EC),
+                                                shape = RoundedCornerShape(20.dp)
+                                            ) {
+                                                Text("Durduruldu", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF626B75), fontSize = 9.sp)
+                                            }
+                                            null -> if (chat.id == snapshot.selectedChatId) Surface(
                                                 color = Color(0xFFE7E9EC),
                                                 shape = RoundedCornerShape(20.dp)
                                             ) {
@@ -723,18 +737,20 @@ private fun AiCommandPanel(
                                         Spacer(Modifier.weight(1f))
                                         if (message.role == "assistant" && messageTask != null) {
                                             val badgeBackground = when (messageTask.status) {
-                                                "completed" -> Color(0xFFD7F1E4)
+                                                "completed" -> Color(0xFFCEEAD7)
                                                 "failed" -> Color(0xFFFBE1E1)
-                                                else -> Color(0xFFD9EAFB)
+                                                "cancelled" -> Color(0xFFE7E9EC)
+                                                else -> Color(0xFFD1E5F3)
                                             }
                                             val badgeText = when (messageTask.status) {
                                                 "completed" -> Color(0xFF168255)
                                                 "failed" -> Color(0xFFB43C3C)
+                                                "cancelled" -> Color(0xFF626B75)
                                                 else -> Color(0xFF2366A5)
                                             }
                                             Surface(color = badgeBackground, shape = RoundedCornerShape(20.dp)) {
                                                 Text(
-                                                    taskStatusLabel(messageTask),
+                                                    taskBadgeLabel(messageTask),
                                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                                     color = badgeText,
                                                     fontSize = 9.sp,
@@ -928,6 +944,14 @@ private fun AiCommandPanel(
             containerColor = Color.White
         )
     }
+}
+
+private fun taskBadgeLabel(task: AiTask): String = when (task.status) {
+    "queued", "running", "resuming" -> "Çalışıyor"
+    "completed" -> "Tamamlandı"
+    "failed" -> "Hata"
+    "cancelled" -> "Durduruldu"
+    else -> "Durum bilinmiyor"
 }
 
 private fun taskStatusLabel(task: AiTask): String = when (task.status) {

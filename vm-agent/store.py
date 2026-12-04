@@ -199,7 +199,9 @@ def list_conversations() -> list[dict[str, Any]]:
                  ORDER BY m.rowid DESC LIMIT 1) AS last_message,
                 (SELECT COUNT(*) FROM tasks t WHERE t.conversation_id = c.id) AS task_count,
                 (SELECT COUNT(*) FROM tasks t WHERE t.conversation_id = c.id
-                 AND t.status IN ('queued', 'running', 'resuming')) AS active_task_count
+                 AND t.status IN ('queued', 'running', 'resuming')) AS active_task_count,
+                (SELECT t.status FROM tasks t WHERE t.conversation_id = c.id
+                 ORDER BY t.created_at DESC, t.rowid DESC LIMIT 1) AS latest_task_status
             FROM conversations c
             ORDER BY c.updated_at DESC, c.created_at DESC
             LIMIT 100
