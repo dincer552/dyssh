@@ -249,14 +249,14 @@ private fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("DYSSH", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("Sunucularınız", color = AppMuted, fontSize = 12.sp)
+                    Text("DYSSH", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("Sunucularınız", color = AppMuted, fontSize = 15.sp)
                 }
                 OutlinedButton(
                     onClick = { editingProfile = null; showEditor = true },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    Text("+ SUNUCU", fontSize = 10.sp, maxLines = 1)
+                    Text("+ SUNUCU", fontSize = 12.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
                 }
             }
             Row(
@@ -265,12 +265,12 @@ private fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onSendLogs, modifier = Modifier.weight(1f)) {
-                    Text("VM LOG", fontSize = 10.sp, maxLines = 1, color = AppGreen)
+                    Text("VM LOG", fontSize = 12.sp, maxLines = 1, color = AppGreen, fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(
                     onClick = { context.startActivity(Intent(context, AzureCostActivity::class.java)) },
                     modifier = Modifier.weight(1f)
-                ) { Text("MALİYET", fontSize = 10.sp, maxLines = 1) }
+                ) { Text("MALİYET", fontSize = 12.sp, maxLines = 1, fontWeight = FontWeight.SemiBold) }
                 androidx.compose.material3.IconButton(
                     onClick = { showSettings = true },
                     modifier = Modifier.size(38.dp)
@@ -293,7 +293,7 @@ private fun MainScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("VM DURUMU  •  CPU / RAM / DİSK", color = AppGreen)
+                Text("VM DURUMU  •  CPU / RAM / DİSK", color = AppGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
 
             AiCommandPanel(
@@ -326,14 +326,14 @@ private fun MainScreen(
                 }
                 profiles.forEach { profile ->
                     Card(colors = CardDefaults.cardColors(containerColor = AppPanel), shape = RoundedCornerShape(10.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(profile.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${profile.username}@${profile.host}:${profile.port}", color = AppMuted, fontSize = 11.sp)
-                            if (profile.description.isNotBlank()) Text(profile.description, color = AppMuted, fontSize = 10.sp)
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(profile.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${profile.username}@${profile.host}:${profile.port}", color = AppMuted, fontSize = 14.sp)
+                            if (profile.description.isNotBlank()) Text(profile.description, color = AppMuted, fontSize = 13.sp)
                             Text(
                                 "${if (profile.authenticationMethod == AuthenticationMethod.PRIVATE_KEY) "Private key" else "Parola"} • ${if (profile.useCloudflareAccess) "Cloudflare Access" else "Doğrudan SSH"}",
                                 color = AppGreen,
-                                fontSize = 10.sp
+                                fontSize = 13.sp
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Button(
@@ -344,16 +344,16 @@ private fun MainScreen(
                                     },
                                     modifier = Modifier.weight(1f).height(40.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)
-                                ) { Text("BAĞLAN", fontSize = 10.sp) }
+                                ) { Text("BAĞLAN", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                                 if (profile.authenticationMethod == AuthenticationMethod.PRIVATE_KEY) {
                                     OutlinedButton(
                                         onClick = { keyProfileId = profile.id; keyPicker.launch(arrayOf("*/*")) },
                                         modifier = Modifier.weight(1f).height(40.dp),
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
-                                    ) { Text("ANAHTAR", fontSize = 9.sp) }
+                                    ) { Text("ANAHTAR", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                                 }
-                                TextButton(onClick = { editingProfile = profile; showEditor = true }) { Text("DÜZENLE", fontSize = 9.sp) }
-                                TextButton(onClick = { deleteCandidate = profile }) { Text("SİL", color = Color(0xFFFF8A80), fontSize = 9.sp) }
+                                TextButton(onClick = { editingProfile = profile; showEditor = true }) { Text("DÜZENLE", fontSize = 11.sp) }
+                                TextButton(onClick = { deleteCandidate = profile }) { Text("SİL", color = Color(0xFFFF8A80), fontSize = 11.sp) }
                             }
                         }
                     }
@@ -364,13 +364,13 @@ private fun MainScreen(
                 BuildConfig.DEBUG -> "Geliştirici sürümü"
                 else -> "My Store üzerinden güncellenir"
             }
-            Text("${BuildConfig.VERSION_NAME} • $updateStatus", color = AppMuted, fontSize = 10.sp)
+            Text("${BuildConfig.VERSION_NAME} • $updateStatus", color = AppMuted, fontSize = 12.sp)
             if (BuildConfig.PLAY_DISTRIBUTION && playUpdateAvailable) {
                 OutlinedButton(onClick = onPlayUpdate, modifier = Modifier.fillMaxWidth()) {
                     Text("PLAY STORE'DAN GÜNCELLE")
                 }
             }
-            Text("Parolalar ve profiller cihazda şifreli saklanır. Private key GitHub'a gönderilmez.", color = AppMuted, fontSize = 10.sp)
+            Text("Parolalar ve profiller cihazda şifreli saklanır. Private key GitHub'a gönderilmez.", color = AppMuted, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
     }
@@ -503,16 +503,16 @@ private fun AiCommandPanel(
         shape = RoundedCornerShape(14.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("DYSSH AI", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("DYSSH AI", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(
                     if (snapshot.busy) "Görev çalışıyor · ${activeTasks.size} aktif" else "Sohbetler ve VM görevleri",
                     color = AppMuted,
-                    fontSize = 10.sp,
+                    fontSize = 14.sp,
                     maxLines = 1
                 )
             }
@@ -520,7 +520,7 @@ private fun AiCommandPanel(
                 onClick = { expanded = true },
                 enabled = profile != null,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-            ) { Text("SOHBETİ AÇ", fontSize = 10.sp) }
+            ) { Text("SOHBETİ AÇ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
 
