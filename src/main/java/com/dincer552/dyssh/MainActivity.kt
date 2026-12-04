@@ -910,9 +910,6 @@ private fun AiCommandPanel(
     }
 }
 
-private fun taskStatusLabel    }
-}
-
 private fun taskStatusLabel(task: AiTask): String = when (task.status) {
     "queued" -> "BEKLİYOR"
     "running" -> "ÇALIŞIYOR · ${task.step}"
