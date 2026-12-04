@@ -67,9 +67,9 @@ The A2A server and `ops` alias must be enabled for the gateway. If they are not,
 enable them while keeping the listener on loopback, then restart ZeroClaw:
 
 ```bash
-~/zeroclaw-migration/extracted/zeroclaw config set a2a.server.bind 127.0.0.1 --no-interactive
-~/zeroclaw-migration/extracted/zeroclaw config set a2a.server.enabled true --no-interactive
-~/zeroclaw-migration/extracted/zeroclaw config set agents.ops.a2a.published true --no-interactive
+~/.cargo/bin/zeroclaw config set a2a.server.bind 127.0.0.1 --no-interactive
+~/.cargo/bin/zeroclaw config set a2a.server.enabled true --no-interactive
+~/.cargo/bin/zeroclaw config set agents.ops.a2a.published true --no-interactive
 sudo systemctl restart zeroclaw.service
 ss -ltn | grep '127.0.0.1:42617'
 ```
