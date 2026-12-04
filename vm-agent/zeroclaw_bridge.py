@@ -231,7 +231,7 @@ def ask(prompt: str) -> dict:
     if not prompt.strip():
         raise BridgeError("The message cannot be empty.")
     if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
-        raise BridgeError("The message is too long; the limit is 8 KB.")
+        raise BridgeError("The message is too long; the limit is 16 KB.")
 
     token = _load_token()
     if token is None:
