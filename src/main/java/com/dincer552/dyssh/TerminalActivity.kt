@@ -255,6 +255,7 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
         addKeyButton(shortcutBottom, "TAB", byteArrayOf(0x09))
+        addPasteButton(shortcutBottom)
         addModifierButton(shortcutBottom, "CTRL", true)
         addModifierButton(shortcutBottom, "ALT", false)
         // Direct Ctrl combinations for editors such as nano; these work without
@@ -292,6 +293,41 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
             LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(42)
         )
+        params.marginEnd = dp(3)
+        parent.addView(button, params)
+    }
+
+
+    private fun addPasteButton(parent: LinearLayout) {
+        val button = Button(this).apply {
+            text = "YAPIŞTIR"
+            textSize = 9f
+            minWidth = dp(68)
+            setTextColor(android.graphics.Color.rgb(56, 217, 138))
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            contentDescription = "Panodaki metni terminale yapıştır"
+            setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val clip = clipboard.primaryClip
+                val text = if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0).coerceToText(this@TerminalActivity)?.toString()
+                } else null
+                if (text.isNullOrEmpty()) {
+                    Toast.makeText(this@TerminalActivity, "Panoda yapıştırılacak metin yok.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val session = terminalSession
+                if (session == null) {
+                    Toast.makeText(this@TerminalActivity, "Terminal henüz hazır değil.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val bytes = text.toByteArray(Charsets.UTF_8)
+                session.write(bytes, 0, bytes.size)
+                terminalView.requestFocus()
+                Toast.makeText(this@TerminalActivity, "Panodaki metin terminale yapıştırıldı.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
         params.marginEnd = dp(3)
         parent.addView(button, params)
     }
