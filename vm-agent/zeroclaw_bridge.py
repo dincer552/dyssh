@@ -16,7 +16,7 @@ from pathlib import Path
 
 GATEWAY_URL = "http://127.0.0.1:42617"
 AGENT_ALIAS = "ops"
-MAX_PROMPT_BYTES = 8192
+MAX_PROMPT_BYTES = 16384
 REQUEST_TIMEOUT_SECONDS = 270
 HOME = Path.home()
 ZEROCLAW_BINARY = HOME / ".cargo" / "bin" / "zeroclaw"
@@ -77,61 +77,82 @@ def _request_json(
     return parsed
 
 
-def _save_token(token: str) -> None:
+def _read_state() -> dict:
+    try:
+        state = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, json.JSONDecodeError):
+        raise BridgeError("The VM-local ZeroClaw state file cannot be read.") from None
+    return state if isinstance(state, dict) else {}
+
+
+def _write_state(state: dict) -> None:
     try:
         TOKEN_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(TOKEN_PATH.parent, 0o700)
         temporary_path = TOKEN_PATH.with_suffix(".tmp")
         descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as token_file:
-            json.dump({"token": token}, token_file)
-            token_file.write("\n")
-        os.replace(temporary_path, TOKEN_PATH)
-        os.chmod(TOKEN_PATH, 0o600)
-    except OSError:
-        raise BridgeError("Could not save the ZeroClaw pairing token securely on the VM.") from None
-
-
-def _load_token() -> str | None:
-    try:
-        raw = TOKEN_PATH.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    except OSError:
-        raise BridgeError("Cannot read the private ZeroClaw pairing token on the VM.") from None
-    try:
-        token = json.loads(raw).get("token")
-    except (json.JSONDecodeError, AttributeError):
-        raise BridgeError("The VM-local ZeroClaw pairing token is invalid; remove it and pair again.") from None
-    if not isinstance(token, str) or not token:
-        raise BridgeError("The VM-local ZeroClaw pairing token is invalid; remove it and pair again.")
-    return token
-
-
-def _load_context_id() -> str | None:
-    try:
-        state = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
-        return None
-    context_id = state.get("context_id") if isinstance(state, dict) else None
-    return context_id if isinstance(context_id, str) and context_id else None
-
-
-def _save_context_id(context_id: str) -> None:
-    try:
-        state = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
-        if not isinstance(state, dict):
-            state = {}
-        state["context_id"] = context_id
-        temporary_path = TOKEN_PATH.with_suffix(".tmp")
-        descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as state_file:
-            json.dump(state, state_file)
+            json.dump(state, state_file, ensure_ascii=False)
             state_file.write("\n")
         os.replace(temporary_path, TOKEN_PATH)
         os.chmod(TOKEN_PATH, 0o600)
-    except (OSError, json.JSONDecodeError):
-        raise BridgeError("Could not save the ZeroClaw conversation context securely on the VM.") from None
+    except OSError:
+        raise BridgeError("Could not save the private ZeroClaw state on the VM.") from None
+
+
+def _save_token(token: str) -> None:
+    state = _read_state()
+    state["token"] = token
+    _write_state(state)
+
+
+def _load_token() -> str | None:
+    token = _read_state().get("token")
+    if token is not None and (not isinstance(token, str) or not token):
+        raise BridgeError("The VM-local ZeroClaw pairing token is invalid.")
+    return token
+
+
+def _load_history() -> list[dict[str, str]]:
+    history = _read_state().get("history", [])
+    if not isinstance(history, list):
+        return []
+    return [
+        item for item in history[-12:]
+        if isinstance(item, dict)
+        and item.get("role") in {"user", "assistant"}
+        and isinstance(item.get("text"), str)
+    ]
+
+
+def _save_exchange(prompt: str, answer: str) -> None:
+    history = _load_history()
+    history.extend([{"role": "user", "text": prompt}, {"role": "assistant", "text": answer}])
+    history = history[-12:]
+    while sum(len(item["text"]) for item in history) > 12000 and len(history) > 2:
+        history.pop(0)
+    state = _read_state()
+    state["history"] = history
+    _write_state(state)
+
+
+def _with_history(prompt: str) -> str:
+    history = _load_history()
+    if not history:
+        return prompt
+    transcript = "\\n".join(
+        ("Kullanıcı: " if item["role"] == "user" else "Asistan: ") + item["text"]
+        for item in history
+    )
+    return (
+        "ÖNCEKİ DYSSH KONUŞMA GEÇMİŞİ (bağlam için):\\n"
+        + transcript
+        + "\\n\\nYENİ KULLANICI MESAJI:\\n"
+        + prompt
+    )
+
 
 
 def _pair_gateway() -> str:
@@ -217,14 +238,12 @@ def ask(prompt: str) -> dict:
         token = _pair_gateway()
 
     request_id = str(uuid.uuid4())
-    context_id = _load_context_id()
+    full_prompt = _with_history(prompt)
     message = {
         "messageId": str(uuid.uuid4()),
         "role": "ROLE_USER",
-        "parts": [{"text": prompt}],
+        "parts": [{"text": full_prompt}],
     }
-    if context_id:
-        message["contextId"] = context_id
     payload = {
         "jsonrpc": "2.0",
         "id": request_id,
@@ -240,14 +259,10 @@ def ask(prompt: str) -> dict:
         },
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
-    result = response.get("result", {})
-    task = result.get("task") if isinstance(result, dict) else None
-    returned_context = task.get("contextId") if isinstance(task, dict) else None
-    if isinstance(returned_context, str) and returned_context:
-        _save_context_id(returned_context)
     answer = _response_text(response)
     if not answer:
         raise BridgeError("ZeroClaw ops returned an empty response.")
+    _save_exchange(prompt, answer)
     return {"ok": True, "response": answer}
 
 
