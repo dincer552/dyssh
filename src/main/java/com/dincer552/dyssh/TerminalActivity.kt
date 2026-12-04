@@ -256,6 +256,7 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
         }
         addKeyButton(shortcutBottom, "TAB", byteArrayOf(0x09))
         addPasteButton(shortcutBottom)
+        addKeyButton(shortcutBottom, "TEMİZLE", byteArrayOf(0x0C))
         addModifierButton(shortcutBottom, "CTRL", true)
         addModifierButton(shortcutBottom, "ALT", false)
         // Direct Ctrl combinations for editors such as nano; these work without
