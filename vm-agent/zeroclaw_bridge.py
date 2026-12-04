@@ -127,7 +127,7 @@ def _save_context_id(context_id: str) -> None:
         descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as state_file:
             json.dump(state, state_file)
-            state_file.write("\\n")
+            state_file.write("\n")
         os.replace(temporary_path, TOKEN_PATH)
         os.chmod(TOKEN_PATH, 0o600)
     except (OSError, json.JSONDecodeError):
