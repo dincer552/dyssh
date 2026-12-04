@@ -742,24 +742,36 @@ private fun AiCommandPanel(
                             Text("KAPAT", fontSize = 10.sp, maxLines = 1, softWrap = false)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 renameText = selectedChat?.title.orEmpty()
                                 showRenameDialog = true
                             },
                             enabled = selectedChat != null,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("YENİDEN ADLANDIR", fontSize = 9.sp) }
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                        ) {
+                            Text("YENİDEN ADLANDIR", fontSize = 8.sp, maxLines = 1, softWrap = false)
+                        }
                         OutlinedButton(
                             onClick = { showDeleteChatDialog = true },
                             enabled = selectedChat != null,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("SOHBETİ SİL", color = Color(0xFFFF8A80), fontSize = 9.sp) }
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                        ) {
+                            Text("SOHBETİ SİL", color = Color(0xFFFF8A80), fontSize = 8.sp, maxLines = 1, softWrap = false)
+                        }
                         OutlinedButton(
                             onClick = onRefresh,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("YENİLE", fontSize = 9.sp) }
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                        ) {
+                            Text("YENİLE", fontSize = 8.sp, maxLines = 1, softWrap = false)
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -807,26 +819,32 @@ private fun AiCommandPanel(
                             Text("DAHA ESKİ MESAJLARI YÜKLE", fontSize = 10.sp)
                         }
                     }
-                    LazyColumn(
+                    Card(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        items(snapshot.messages, key = { it.id }) { message ->
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    if (message.role == "user") "SEN" else "NEMOTRON",
-                                    color = if (message.role == "user") AppGreen else Color(0xFF80D6FF),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    message.content,
-                                    color = Color.White,
-                                    fontSize = answerFontSize.sp,
-                                    lineHeight = (answerFontSize * 1.35f).sp
-                                )
-                                if (message.truncated) {
-                                    Text("Bu ileti ekranda kısaltıldı.", color = AppMuted, fontSize = 9.sp)
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            items(snapshot.messages, key = { it.id }) { message ->
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        if (message.role == "user") "SEN" else "NEMOTRON",
+                                        color = if (message.role == "user") Color(0xFF168255) else Color(0xFF1769AA),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        message.content,
+                                        color = Color(0xFF18212B),
+                                        fontSize = answerFontSize.sp,
+                                        lineHeight = (answerFontSize * 1.35f).sp
+                                    )
+                                    if (message.truncated) {
+                                        Text("Bu ileti ekranda kısaltıldı.", color = Color(0xFF687381), fontSize = 9.sp)
+                                    }
                                 }
                             }
                         }
@@ -864,26 +882,42 @@ private fun AiCommandPanel(
                                     }
                                 }
                                 if (task.id == snapshot.selectedTaskId) {
-                                    Text(
-                                        task.progress.ifBlank { task.reply },
-                                        color = AppMuted,
-                                        fontSize = 10.sp
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (task.status in setOf("queued", "running", "resuming")) {
-                                            TextButton(onClick = { onCancelTask(task.id) }) { Text("DURDUR") }
-                                        } else if (task.status in setOf("failed", "cancelled")) {
-                                            TextButton(onClick = { onResumeTask(task.id) }) { Text("CHECKPOINT'TEN DEVAM") }
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF343A40)),
+                                        shape = RoundedCornerShape(9.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Text(
+                                                task.progress.ifBlank { task.reply },
+                                                color = Color(0xFFF1F3F5),
+                                                fontSize = 10.sp
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (task.status in setOf("queued", "running", "resuming")) {
+                                                    TextButton(onClick = { onCancelTask(task.id) }) { Text("DURDUR") }
+                                                } else if (task.status in setOf("failed", "cancelled")) {
+                                                    TextButton(onClick = { onResumeTask(task.id) }) { Text("CHECKPOINT'TEN DEVAM") }
+                                                }
+                                                Spacer(Modifier.weight(1f))
+                                                Text("${snapshot.checkpoints.size} checkpoint", color = Color(0xFFCFD5DC), fontSize = 9.sp)
+                                            }
+                                            snapshot.taskEvents.takeLast(3).forEach { event ->
+                                                Text(
+                                                    "• ${event.message}",
+                                                    color = Color(0xFFCFD5DC),
+                                                    fontSize = 9.sp,
+                                                    maxLines = 2
+                                                )
+                                            }
                                         }
-                                        Text("${snapshot.checkpoints.size} checkpoint", color = AppMuted, fontSize = 9.sp)
-                                    }
-                                    snapshot.taskEvents.takeLast(3).forEach { event ->
-                                        Text(
-                                            "• ${event.message}",
-                                            color = AppMuted,
-                                            fontSize = 9.sp,
-                                            maxLines = 2
-                                        )
                                     }
                                 }
                             }
