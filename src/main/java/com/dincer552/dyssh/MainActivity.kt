@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -207,6 +209,12 @@ private fun MainScreen(
     var selectedTerminalFontSize by remember {
         mutableFloatStateOf(displayPreferences.getFloat("font_size", 24f).coerceIn(12f, 40f))
     }
+    val aiPreferences = remember {
+        context.getSharedPreferences("dyssh_ai", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedAiFontSize by remember {
+        mutableFloatStateOf(aiPreferences.getFloat("answer_font_size", 15f).coerceIn(12f, 28f))
+    }
     LaunchedEffect(Unit) {
         store.migrateLegacyInstallIfNeeded()
         profiles = store.all()
@@ -262,8 +270,11 @@ private fun MainScreen(
                     onClick = { context.startActivity(Intent(context, AzureCostActivity::class.java)) },
                     modifier = Modifier.weight(1f)
                 ) { Text("MALİYET", fontSize = 10.sp, maxLines = 1) }
-                TextButton(onClick = { showSettings = true }, modifier = Modifier.weight(1f)) {
-                    Text("AYARLAR", fontSize = 10.sp, maxLines = 1)
+                androidx.compose.material3.IconButton(
+                    onClick = { showSettings = true },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Text("⚙", color = AppGreen, fontSize = 20.sp)
                 }
             }
 
@@ -287,6 +298,8 @@ private fun MainScreen(
             AiCommandPanel(
                 profile = profiles.firstOrNull(),
                 snapshot = aiSnapshot,
+                answerFontSize = selectedAiFontSize,
+                onAnswerFontSizeChange = { selectedAiFontSize = it },
                 onSend = { server, prompt -> aiController.send(server, prompt) },
                 onCreateChat = { aiController.createChat() },
                 onSelectChat = { aiController.selectChat(it) },
@@ -378,18 +391,29 @@ private fun MainScreen(
                     )
                     Text("Önizleme: azureuser@hattrick-vm:~$", color = Color.White, fontSize = selectedTerminalFontSize.sp)
                     Text("Değişiklik yeni terminal bağlantılarında uygulanır. Terminaldeki A− / A+ tuşlarıyla da anlık ayarlayabilirsin.", color = AppMuted, fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text("AI sohbet yazı boyutu", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("${selectedAiFontSize.toInt()} sp", color = AppGreen, fontSize = 16.sp)
+                    Slider(
+                        value = selectedAiFontSize,
+                        onValueChange = { selectedAiFontSize = it },
+                        valueRange = 12f..28f
+                    )
+                    Text("AI mesajlarının yazı boyutu burada ayarlanır.", color = AppMuted, fontSize = 11.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     displayPreferences.edit().putFloat("font_size", selectedTerminalFontSize).apply()
+                    aiPreferences.edit().putFloat("answer_font_size", selectedAiFontSize).apply()
                     showSettings = false
-                    Toast.makeText(context, "Terminal yazı boyutu kaydedildi.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Görüntü ayarları kaydedildi.", Toast.LENGTH_SHORT).show()
                 }) { Text("KAYDET") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     selectedTerminalFontSize = displayPreferences.getFloat("font_size", 24f).coerceIn(12f, 40f)
+                    selectedAiFontSize = aiPreferences.getFloat("answer_font_size", 15f).coerceIn(12f, 28f)
                     showSettings = false
                 }) { Text("İPTAL") }
             },
@@ -432,6 +456,8 @@ private fun MainScreen(
 private fun AiCommandPanel(
     profile: SshServerProfile?,
     snapshot: AiAgentController.Snapshot,
+    answerFontSize: Float,
+    onAnswerFontSizeChange: (Float) -> Unit,
     onSend: (SshServerProfile?, String) -> Unit,
     onCreateChat: () -> Unit,
     onSelectChat: (String) -> Unit,
@@ -446,9 +472,6 @@ private fun AiCommandPanel(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val aiPrefs = remember {
-        context.getSharedPreferences("dyssh_ai", android.content.Context.MODE_PRIVATE)
-    }
     var prompt by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
     var chatMenuExpanded by remember { mutableStateOf(false) }
@@ -458,9 +481,6 @@ private fun AiCommandPanel(
     var deleteTaskCandidate by remember { mutableStateOf<AiTask?>(null) }
     var renameText by remember(snapshot.selectedChatId) {
         mutableStateOf(snapshot.chats.firstOrNull { it.id == snapshot.selectedChatId }?.title.orEmpty())
-    }
-    var answerFontSize by remember {
-        mutableFloatStateOf(aiPrefs.getFloat("answer_font_size", 15f).coerceIn(12f, 28f))
     }
     val selectedChat = snapshot.chats.firstOrNull { it.id == snapshot.selectedChatId }
     val selectedTask = snapshot.tasks.firstOrNull { it.id == snapshot.selectedTaskId }
@@ -744,7 +764,7 @@ private fun AiCommandPanel(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -752,67 +772,36 @@ private fun AiCommandPanel(
                                 showRenameDialog = true
                             },
                             enabled = selectedChat != null,
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp)
-                        ) {
-                            Text("YENİDEN ADLANDIR", fontSize = 8.sp, maxLines = 1, softWrap = false)
-                        }
+                            modifier = Modifier.weight(1f).height(36.dp).defaultMinSize(minWidth = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) { Text("ADLANDIR", fontSize = 7.sp, maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = { showDeleteChatDialog = true },
                             enabled = selectedChat != null,
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp)
-                        ) {
-                            Text("SOHBETİ SİL", color = Color(0xFFFF8A80), fontSize = 8.sp, maxLines = 1, softWrap = false)
-                        }
+                            modifier = Modifier.weight(1f).height(36.dp).defaultMinSize(minWidth = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) { Text("SOHBETİ SİL", color = Color(0xFFFF8A80), fontSize = 7.sp, maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = onRefresh,
-                            modifier = Modifier.weight(1f).height(38.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 4.dp)
-                        ) {
-                            Text("YENİLE", fontSize = 8.sp, maxLines = 1, softWrap = false)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Yazı: ${answerFontSize.toInt()} sp", color = AppGreen, fontSize = 11.sp)
-                        TextButton(onClick = {
-                            answerFontSize = (answerFontSize - 1f).coerceAtLeast(12f)
-                            aiPrefs.edit().putFloat("answer_font_size", answerFontSize).apply()
-                        }) { Text("A−") }
-                        Slider(
-                            value = answerFontSize,
-                            onValueChange = {
-                                answerFontSize = it
-                                aiPrefs.edit().putFloat("answer_font_size", it).apply()
-                            },
-                            valueRange = 12f..28f,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = {
-                            answerFontSize = (answerFontSize + 1f).coerceAtMost(28f)
-                            aiPrefs.edit().putFloat("answer_font_size", answerFontSize).apply()
-                        }) { Text("A+") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            modifier = Modifier.weight(1f).height(36.dp).defaultMinSize(minWidth = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) { Text("YENİLE", fontSize = 7.sp, maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = {
-                                val text = latestAnswer.orEmpty()
-                                clipboard.setText(AnnotatedString(text))
+                                clipboard.setText(AnnotatedString(latestAnswer.orEmpty()))
                                 Toast.makeText(context, "Son yanıt kopyalandı.", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("SON YANITI KOPYALA", fontSize = 10.sp) }
+                            modifier = Modifier.weight(1f).height(36.dp).defaultMinSize(minWidth = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) { Text("SON KOPYA", fontSize = 7.sp, maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = {
                                 clipboard.setText(AnnotatedString(fullHistory))
-                                Toast.makeText(context, "Tüm konuşma kopyalandı.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Yüklü mesajlar kopyalandı.", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("YÜKLÜ MESAJLARI KOPYALA", fontSize = 10.sp) }
+                            modifier = Modifier.weight(1f).height(36.dp).defaultMinSize(minWidth = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                        ) { Text("TÜM KOPYA", fontSize = 7.sp, maxLines = 1, softWrap = false) }
                     }
                     if (snapshot.hasOlderMessages) {
                         TextButton(onClick = onLoadOlder, modifier = Modifier.fillMaxWidth()) {
@@ -820,7 +809,7 @@ private fun AiCommandPanel(
                         }
                     }
                     Card(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.weight(1.35f).fillMaxWidth().heightIn(min = 260.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -852,7 +841,7 @@ private fun AiCommandPanel(
                     if (snapshot.tasks.isNotEmpty()) {
                         Text("GÖREVLER", color = AppGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Column(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 142.dp).verticalScroll(rememberScrollState()),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 88.dp).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             snapshot.tasks.forEach { task ->
