@@ -27,7 +27,6 @@ class ZeroClawBridgeTests(unittest.TestCase):
                 "result": {
                     "task": {
                         "status": {"state": "COMPLETED"},
-                        "contextId": "persistent-context-123",
                         "artifacts": [{"parts": [{"text": "VM yanıtı"}]}],
                     }
                 },
@@ -43,7 +42,8 @@ class ZeroClawBridgeTests(unittest.TestCase):
             self.assertEqual(kwargs["headers"]["A2A-Version"], "1.0")
             self.assertEqual(kwargs["payload"]["params"]["message"]["role"], "ROLE_USER")
             self.assertEqual(kwargs["payload"]["params"]["message"]["parts"][0]["text"], "Servis durumunu özetle")
-            self.assertEqual(json.loads(token_path.read_text(encoding="utf-8"))["context_id"], "persistent-context-123")
+            self.assertEqual(json.loads(token_path.read_text(encoding="utf-8"))["history"], [{"role": "user", "text": "Servis durumunu özetle"}, {"role": "assistant", "text": "VM yanıtı"}])
+            self.assertNotIn("contextId", kwargs["payload"]["params"]["message"])
 
     def test_pairs_once_and_stores_token_with_private_permissions(self):
         with tempfile.TemporaryDirectory() as temp:
