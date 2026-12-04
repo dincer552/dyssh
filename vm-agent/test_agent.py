@@ -60,6 +60,23 @@ class AgentSafetyTests(unittest.TestCase):
         self.assertNotIn("nvapi-", result)
         self.assertIn("[REDACTED]", result)
 
+    def test_github_tool_outputs_are_valid_json_within_model_limit(self):
+        long_logs = "\n".join(["diagnostic line"] * 4000)
+        with patch.object(agent, "load_config", return_value={}), patch.object(
+            agent.github_app,
+            "action_logs",
+            return_value={"job_id": 123, "logs": long_logs},
+        ):
+            result = agent.execute_tool(
+                "github_action_logs",
+                {"owner": "dincer552", "repository": "dyssh", "job_id": 123},
+                "12345678-1234-1234-1234-123456789abc",
+            )
+
+        payload = json.loads(result)
+        self.assertTrue(payload["truncated"])
+        self.assertLessEqual(len(result), agent.MAX_TOOL_OUTPUT_TO_MODEL)
+
     def test_blocks_sensitive_path(self):
         with self.assertRaises(PermissionError):
             agent.safe_path("/home/azureuser/.ssh/id_ed25519")

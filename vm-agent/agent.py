@@ -422,6 +422,36 @@ def terminate_process_group(proc: subprocess.Popen, *, force: bool = False) -> N
             proc.wait(timeout=5)
 
 
+def serialize_github_result(result: dict) -> str:
+    payload = dict(result)
+    serialized = redact(json.dumps(payload, ensure_ascii=False))
+    while len(serialized) > MAX_TOOL_OUTPUT_TO_MODEL:
+        shortened = False
+        for key in ("content", "logs"):
+            value = payload.get(key)
+            if isinstance(value, str) and value:
+                new_length = len(value) // 2
+                if key == "logs":
+                    payload[key] = value[-new_length:] if new_length else ""
+                else:
+                    payload[key] = value[:new_length]
+                payload["truncated"] = True
+                shortened = True
+                break
+        if not shortened:
+            for key in ("files", "repositories", "runs"):
+                value = payload.get(key)
+                if isinstance(value, list) and value:
+                    payload[key] = value[:len(value) // 2]
+                    payload["truncated"] = True
+                    shortened = True
+                    break
+        if not shortened:
+            raise ValueError("GitHub sonucu sohbet bağlam sınırını aşıyor; aramayı daralt.")
+        serialized = redact(json.dumps(payload, ensure_ascii=False))
+    return serialized
+
+
 def execute_tool(name: str, args: dict, job_id: str, job: dict | None = None) -> str:
     if name == "report_progress":
         current = job if job is not None else read_job(job_id)
@@ -587,7 +617,7 @@ def execute_tool(name: str, args: dict, job_id: str, job: dict | None = None) ->
             )
         else:
             raise ValueError(f"Bilinmeyen GitHub aracı: {name}")
-        return redact(json.dumps(result, ensure_ascii=False))
+        return serialize_github_result(result)
     raise ValueError(f"Bilinmeyen araç: {name}")
 
 def nvidia_call(
