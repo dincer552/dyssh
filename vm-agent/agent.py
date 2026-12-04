@@ -177,6 +177,7 @@ DENIED_PATH_PARTS = {
     ".ssh", ".gnupg", ".aws", ".azure", ".config/gcloud",
     "id_rsa", "id_ed25519", "known_hosts", "authorized_keys",
     ".env", "agent.env", "credentials", "secrets", "shadow", "private_key",
+    "github-app.pem", "github_app_private_key",
     "keystore", ".jks", ".p12", ".pfx"
 }
 DENIED_COMMANDS = [

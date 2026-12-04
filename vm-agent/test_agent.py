@@ -41,6 +41,10 @@ class AgentSafetyTests(unittest.TestCase):
             agent.safe_path("/home/azureuser/.ssh/id_ed25519")
         with self.assertRaises(PermissionError):
             agent.safe_path("/etc/dyssh-ai/agent.env")
+        with self.assertRaises(PermissionError):
+            agent.safe_path("/etc/dyssh-ai/github-app.pem")
+        with self.assertRaises(PermissionError):
+            agent.check_command("cat /etc/dyssh-ai/github-app.pem")
 
     def test_blocks_destructive_commands(self):
         for command in ("sudo mkfs.ext4 /dev/sda", "sudo wipefs -a /dev/sda",
