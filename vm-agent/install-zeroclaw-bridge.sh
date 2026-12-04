@@ -12,7 +12,7 @@ if [[ "$(id -u)" -eq 0 ]]; then
   exit 1
 fi
 
-ZEROCLAW="${HOME}/zeroclaw-migration/extracted/zeroclaw"
+ZEROCLAW="${HOME}/.cargo/bin/zeroclaw"
 if [[ ! -x "$ZEROCLAW" ]]; then
   echo "ZeroClaw binary not found at ${ZEROCLAW}."
   exit 1
