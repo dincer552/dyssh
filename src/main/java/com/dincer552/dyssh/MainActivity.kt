@@ -474,6 +474,7 @@ private fun AiCommandPanel(
     val clipboard = LocalClipboardManager.current
     var prompt by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
+    var tasksExpanded by remember(snapshot.selectedChatId) { mutableStateOf(false) }
     var chatMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -839,9 +840,26 @@ private fun AiCommandPanel(
                         }
                     }
                     if (snapshot.tasks.isNotEmpty()) {
-                        Text("GÖREVLER", color = AppGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { tasksExpanded = !tasksExpanded }
+                                .padding(vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("GÖREVLER · ${snapshot.tasks.size}", color = AppGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (tasksExpanded) "KÜÇÜLT  ⌄" else "BÜYÜT  ⌃",
+                                color = AppGreen,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         Column(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 88.dp).verticalScroll(rememberScrollState()),
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(max = if (tasksExpanded) 260.dp else 88.dp)
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             snapshot.tasks.forEach { task ->
