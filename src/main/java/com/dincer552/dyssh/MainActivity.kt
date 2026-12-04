@@ -223,10 +223,14 @@ private fun MainScreen(
 
     Surface(Modifier.fillMaxSize(), color = AppBackground) {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             VmMiniStatusBar(profile = profiles.firstOrNull())
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -285,20 +289,18 @@ private fun MainScreen(
                 onClear = { aiController.clearHistory() }
             )
 
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (profiles.isEmpty()) {
-                    item {
-                        Text(
-                            "Henüz sunucu eklenmedi. Host, kullanıcı ve kimlik doğrulama bilgilerinizi ekleyerek başlayın.",
-                            color = AppMuted,
-                            fontSize = 13.sp
-                        )
-                    }
+                    Text(
+                        "Henüz sunucu eklenmedi. Host, kullanıcı ve kimlik doğrulama bilgilerinizi ekleyerek başlayın.",
+                        color = AppMuted,
+                        fontSize = 13.sp
+                    )
                 }
-                items(profiles, key = { it.id }) { profile ->
+                profiles.forEach { profile ->
                     Card(colors = CardDefaults.cardColors(containerColor = AppPanel), shape = RoundedCornerShape(10.dp)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(profile.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -345,6 +347,7 @@ private fun MainScreen(
                 }
             }
             Text("Parolalar ve profiller cihazda şifreli saklanır. Private key GitHub'a gönderilmez.", color = AppMuted, fontSize = 10.sp)
+            }
         }
     }
 
