@@ -377,7 +377,7 @@ class AiAgentController(
         requestApi(
             JSONObject().put("action", "chat.messages")
                 .put("chat_id", chatId)
-            .put("limit", 3)
+            .put("limit", 8)
         ) { result ->
             result.onSuccess { response ->
                 update(
