@@ -531,7 +531,7 @@ private fun AiCommandPanel(
         ) {
             Surface(
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
-                color = Color(0xFFF7F8FA)
+                color = Color(0xFFFDFDFD)
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -606,7 +606,7 @@ private fun AiCommandPanel(
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFEDEFF2)),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F1F1)),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Column(
@@ -642,13 +642,24 @@ private fun AiCommandPanel(
                                                 maxLines = 1
                                             )
                                         }
-                                        if (chat.activeTaskCount > 0) {
-                                            Surface(color = Color(0xFFD9EAFB), shape = RoundedCornerShape(20.dp)) {
+                                        when {
+                                            chat.activeTaskCount > 0 -> Surface(
+                                                color = Color(0xFFD9EAFB),
+                                                shape = RoundedCornerShape(20.dp)
+                                            ) {
                                                 Text("Çalışıyor", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF2366A5), fontSize = 9.sp)
                                             }
-                                        } else if (chat.id == snapshot.selectedChatId) {
-                                            Surface(color = Color(0xFFD7F1E4), shape = RoundedCornerShape(20.dp)) {
-                                                Text("Seçili", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF168255), fontSize = 9.sp)
+                                            chat.taskCount > 0 -> Surface(
+                                                color = Color(0xFFD7F1E4),
+                                                shape = RoundedCornerShape(20.dp)
+                                            ) {
+                                                Text("Tamamlandı", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF168255), fontSize = 9.sp)
+                                            }
+                                            chat.id == snapshot.selectedChatId -> Surface(
+                                                color = Color(0xFFE7E9EC),
+                                                shape = RoundedCornerShape(20.dp)
+                                            ) {
+                                                Text("Seçili", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = Color(0xFF626B75), fontSize = 9.sp)
                                             }
                                         }
                                     }
@@ -670,7 +681,8 @@ private fun AiCommandPanel(
                     Card(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(16.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE0E0E0))
                     ) {
                         LazyColumn(
                             state = messageListState,
@@ -698,14 +710,38 @@ private fun AiCommandPanel(
                             }
                             items(snapshot.messages, key = { it.id }) { message ->
                                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    val messageTask = message.taskId?.let { taskId ->
+                                        snapshot.tasks.firstOrNull { it.id == taskId }
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            if (message.role == "user") "SEN" else "DYSSH AI",
-                                            color = if (message.role == "user") Color(0xFF168255) else Color(0xFF236BA8),
-                                            fontSize = 10.sp,
+                                            if (message.role == "user") "Sen" else "AI",
+                                            color = Color(0xFF20252B),
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Spacer(Modifier.weight(1f))
+                                        if (message.role == "assistant" && messageTask != null) {
+                                            val badgeBackground = when (messageTask.status) {
+                                                "completed" -> Color(0xFFD7F1E4)
+                                                "failed" -> Color(0xFFFBE1E1)
+                                                else -> Color(0xFFD9EAFB)
+                                            }
+                                            val badgeText = when (messageTask.status) {
+                                                "completed" -> Color(0xFF168255)
+                                                "failed" -> Color(0xFFB43C3C)
+                                                else -> Color(0xFF2366A5)
+                                            }
+                                            Surface(color = badgeBackground, shape = RoundedCornerShape(20.dp)) {
+                                                Text(
+                                                    taskStatusLabel(messageTask),
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    color = badgeText,
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
                                         if (message.role == "assistant") {
                                             TextButton(
                                                 onClick = { clipboard.setText(AnnotatedString(message.content)) },
@@ -743,7 +779,7 @@ private fun AiCommandPanel(
                     if (selectedTask != null) {
                         Card(
                             modifier = Modifier.fillMaxWidth().clickable { taskDetailsExpanded = !taskDetailsExpanded },
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFE4E7EB)),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F1F1)),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Column(

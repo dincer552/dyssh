@@ -263,7 +263,7 @@ class AiAgentController(
             JSONObject().put("action", "chat.messages")
                 .put("chat_id", chatId)
                 .put("before", before)
-            .put("limit", 3)
+            .put("limit", 8)
         ) { result ->
             result.onSuccess { response ->
                 val page = parseMessages(response.optJSONArray("messages"))
