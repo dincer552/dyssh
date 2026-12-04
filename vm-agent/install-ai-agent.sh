@@ -12,7 +12,8 @@ LOGIN_USER="${SUDO_USER:-azureuser}"
 LOGIN_GROUP="$(id -gn "$LOGIN_USER" 2>/dev/null || echo "$LOGIN_USER")"
 AGENT_TMP="$(mktemp)"
 STORE_TMP="$(mktemp)"
-trap 'rm -f -- "$AGENT_TMP" "$STORE_TMP"' EXIT
+GITHUB_TMP="$(mktemp)"
+trap 'rm -f -- "$AGENT_TMP" "$STORE_TMP" "$GITHUB_TMP"' EXIT
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Bu kurulum sudo ile çalıştırılmalı."
@@ -39,7 +40,8 @@ install -d -m 750 -o root -g "$LOGIN_GROUP" "$CONFIG_DIR"
 echo "[1/5] Agent indiriliyor..."
 curl -fsSL "$RAW/agent.py" -o "$AGENT_TMP"
 curl -fsSL "$RAW/store.py" -o "$STORE_TMP"
-python3 - "$AGENT_TMP" "$STORE_TMP" <<'PY'
+curl -fsSL "$RAW/github_app.py" -o "$GITHUB_TMP"
+python3 - "$AGENT_TMP" "$STORE_TMP" "$GITHUB_TMP" <<'PY'
 import ast, sys
 from pathlib import Path
 for source in sys.argv[1:]:
@@ -50,6 +52,7 @@ if [[ -f "$APP_DIR/agent.py" ]]; then
 fi
 install -m 755 "$AGENT_TMP" "$APP_DIR/agent.py"
 install -m 644 "$STORE_TMP" "$APP_DIR/store.py"
+install -m 644 "$GITHUB_TMP" "$APP_DIR/github_app.py"
 
 echo "[2/5] NVIDIA ayarları hazırlanıyor..."
 SOURCE_CONFIG="/etc/ai-developer/agent.env"
@@ -129,6 +132,45 @@ p.write_text("\n".join(lines) + "\n", encoding="utf-8")
 os.chmod(p, 0o640)
 PY
   unset NVIDIA_KEY DYSSH_NVIDIA_KEY DYSSH_NVIDIA_MODEL
+fi
+
+if [[ -n "${DYSSH_GITHUB_APP_ID:-}" || -n "${DYSSH_GITHUB_APP_INSTALLATION_ID:-}" || -n "${DYSSH_GITHUB_APP_OWNER:-}" ]]; then
+  if [[ ! "${DYSSH_GITHUB_APP_ID:-}" =~ ^[0-9]{1,20}$ ||
+        ! "${DYSSH_GITHUB_APP_INSTALLATION_ID:-}" =~ ^[0-9]{1,20}$ ||
+        ! "${DYSSH_GITHUB_APP_OWNER:-}" =~ ^[A-Za-z0-9-]{1,39}$ ]]; then
+    echo "GitHub App ID, installation ID veya owner ayarı geçersiz."
+    exit 1
+  fi
+  export DYSSH_GITHUB_APP_ID DYSSH_GITHUB_APP_INSTALLATION_ID DYSSH_GITHUB_APP_OWNER
+  python3 - "$CONFIG_DIR/agent.env" <<'PY'
+import os, sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+updates = {
+    "GITHUB_APP_ID": os.environ["DYSSH_GITHUB_APP_ID"],
+    "GITHUB_APP_INSTALLATION_ID": os.environ["DYSSH_GITHUB_APP_INSTALLATION_ID"],
+    "GITHUB_APP_OWNER": os.environ["DYSSH_GITHUB_APP_OWNER"].lower(),
+    "GITHUB_APP_PRIVATE_KEY_PATH": "/etc/dyssh-ai/github-app.pem",
+}
+lines = path.read_text(encoding="utf-8").splitlines()
+written = set()
+result = []
+for line in lines:
+    key = line.split("=", 1)[0].strip() if "=" in line else ""
+    if key in updates:
+        if key not in written:
+            result.append(f"{key}={updates[key]}")
+            written.add(key)
+    else:
+        result.append(line)
+for key, value in updates.items():
+    if key not in written:
+        result.append(f"{key}={value}")
+path.write_text("\n".join(result) + "\n", encoding="utf-8")
+os.chmod(path, 0o640)
+PY
+  unset DYSSH_GITHUB_APP_ID DYSSH_GITHUB_APP_INSTALLATION_ID DYSSH_GITHUB_APP_OWNER
 fi
 
 echo "[3/5] Agent yetkileri güvenli biçimde ayarlanıyor..."

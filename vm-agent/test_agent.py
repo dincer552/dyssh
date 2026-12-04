@@ -35,6 +35,30 @@ class AgentSafetyTests(unittest.TestCase):
         text = "NVIDIA_API_KEY=nvapi-abcdefghijklmnopqrstuvwx"
         self.assertNotIn("nvapi-", agent.redact(text))
         self.assertIn("[REDACTED]", agent.redact(text))
+        aws = 'AWS_SECRET_ACCESS_KEY="super-secret-value"'
+        self.assertNotIn("super-secret-value", agent.redact(aws))
+
+    def test_github_tool_receives_only_app_config_and_redacts_output(self):
+        config = {
+            "NVIDIA_API_KEY": "nvapi-abcdefghijklmnopqrstuvwx",
+            "GITHUB_APP_ID": "6019198",
+            "GITHUB_APP_INSTALLATION_ID": "188108575",
+            "GITHUB_APP_OWNER": "dincer552",
+        }
+        with patch.object(agent, "load_config", return_value=config), patch.object(
+            agent.github_app,
+            "list_repositories",
+            return_value={"note": "NVIDIA_API_KEY=nvapi-abcdefghijklmnopqrstuvwx"},
+        ) as list_repositories:
+            result = agent.execute_tool("github_list_repositories", {}, "12345678-1234-1234-1234-123456789abc")
+
+        list_repositories.assert_called_once_with({
+            "GITHUB_APP_ID": "6019198",
+            "GITHUB_APP_INSTALLATION_ID": "188108575",
+            "GITHUB_APP_OWNER": "dincer552",
+        })
+        self.assertNotIn("nvapi-", result)
+        self.assertIn("[REDACTED]", result)
 
     def test_blocks_sensitive_path(self):
         with self.assertRaises(PermissionError):
@@ -50,7 +74,8 @@ class AgentSafetyTests(unittest.TestCase):
         for command in ("sudo mkfs.ext4 /dev/sda", "sudo wipefs -a /dev/sda",
                         "sudo rm -rf /", "sudo dd if=/dev/zero of=/dev/sda",
                         "git reset --hard", "git clean -fdx",
-                        "git push origin main --force", "terraform destroy"):
+                        "git push origin main", "git push origin main --force",
+                        "git credential fill", "terraform destroy"):
             with self.subTest(command=command):
                 with self.assertRaises(PermissionError):
                     agent.check_command(command)

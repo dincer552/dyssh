@@ -19,9 +19,32 @@ curl -fsSL "https://raw.githubusercontent.com/dincer552/dyssh/${DYSSH_AI_REF}/vm
   | sudo env DYSSH_AI_REF="$DYSSH_AI_REF" bash
 ```
 
+For GitHub App access, pass the non-secret App ID, installation ID and account owner
+to the installer. The existing private key stays at `/etc/dyssh-ai/github-app.pem`;
+it is never downloaded by the installer or sent to Android/NVIDIA:
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/dincer552/dyssh/${DYSSH_AI_REF}/vm-agent/install-ai-agent.sh" \
+  | sudo env DYSSH_AI_REF="$DYSSH_AI_REF" \
+      DYSSH_GITHUB_APP_ID="<app-id>" \
+      DYSSH_GITHUB_APP_INSTALLATION_ID="<installation-id>" \
+      DYSSH_GITHUB_APP_OWNER="<github-owner>" bash
+```
+
+GitHub access is limited to repositories belonging to the configured installation owner.
+Repository operations receive a 10-minute installation token scoped to one repository and
+only the permissions required for that action; inventory listing uses metadata-read access
+only. Reads cover repository files and Actions runs/job logs. A requested code change creates
+or advances `dyssh-ai/<task-id>` from the repository's
+default branch; it cannot write workflow/security/credential files, modify the default
+branch, merge, dispatch workflows or publish releases. Review and merge that branch through
+GitHub when ready. The GitHub App must have metadata/content read, Actions read and Contents
+write permissions as needed; the worker requests only the narrow per-call subset.
+
 The installer creates:
 
-- `/opt/dyssh-ai/agent.py` and `store.py`: task worker, NVIDIA tool-call loop and SQLite data layer.
+- `/opt/dyssh-ai/agent.py`, `store.py` and `github_app.py`: task worker, SQLite data layer and
+  repository-scoped GitHub App client.
 - `/etc/dyssh-ai/agent.env`: NVIDIA credentials and model, not stored in the app.
 - `/var/lib/dyssh-ai/state.sqlite3`: durable conversations, tasks, messages, events, memory and checkpoints.
 - `/var/lib/dyssh-ai/jobs` and `/var/lib/dyssh-ai/events`: legacy JSON data retained for migration and rollback.
@@ -51,9 +74,9 @@ existing authenticated SSH connection by invoking the local CLI.
 The agent runs as the configured SSH login user. The installer does not grant blanket
 passwordless sudo; privileged operations only work when that account already has the required
 permissions. The agent has deny rules for high-impact destructive commands, credential paths,
-force-pushes, cloud resource deletion and actions likely to lock out SSH. These controls are
-defense-in-depth, not a guarantee against a compromised model. Keep VM backups and grant only
-the permissions you actually need.
+shell-based Git pushes and credential access, cloud resource deletion and actions likely to lock
+out SSH. These controls are defense-in-depth, not a guarantee against a compromised model. Keep
+VM backups and grant only the permissions you actually need.
 
 The NVIDIA key is held on the VM and is never included in Android requests.
 The user prompt, selected tool calls, command output and task event messages are
@@ -111,7 +134,7 @@ deleting a conversation cascades through its messages, tasks, events and checkpo
 ## Validation
 
 ```bash
-python3 -m py_compile vm-agent/agent.py vm-agent/store.py vm-agent/test_agent.py vm-agent/test_store.py
+python3 -m py_compile vm-agent/agent.py vm-agent/github_app.py vm-agent/store.py vm-agent/test_agent.py vm-agent/test_github_app.py vm-agent/test_store.py
 python3 -m unittest discover -s vm-agent -p 'test_*.py' -v
 bash -n vm-agent/install-ai-agent.sh
 ```
