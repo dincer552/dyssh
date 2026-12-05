@@ -80,6 +80,24 @@ data class AgentRuntimeStatus(
     val integrationVersion: String
 )
 
+data class BridgeHealthStatus(
+    val checkedAt: String,
+    val bridgeVersion: String,
+    val bridgeFileExists: Boolean,
+    val bridgeRunnable: Boolean,
+    val updaterTimerState: String,
+    val updaterTimerLastTrigger: String,
+    val updaterTimerNextTrigger: String,
+    val updaterLastResult: String,
+    val updaterLastCheck: String,
+    val updaterTargetVersion: String,
+    val updaterErrorCode: String,
+    val updaterErrorSummary: String,
+    val zeroClawServiceState: String,
+    val zeroClawServiceLoaded: Boolean,
+    val zeroClawServiceActive: Boolean
+)
+
 private fun JSONObject.optLongOrNull(key: String): Long? {
     if (!has(key) || isNull(key)) return null
     return optLong(key).takeIf { it >= 0 }
@@ -104,7 +122,14 @@ class AiAgentController(
         val historyLoading: Boolean = false,
         val agentRuntimeStatus: AgentRuntimeStatus? = null,
         val agentControlBusy: Boolean = false,
-        val agentControlMessage: String? = null
+        val agentControlMessage: String? = null,
+        val bridgeHealth: BridgeHealthStatus? = null,
+        val bridgeStatusBusy: Boolean = false,
+        val bridgeStatusError: String? = null,
+        val bridgeTestBusy: Boolean = false,
+        val bridgeTestSuccess: Boolean? = null,
+        val bridgeTestMessage: String? = null,
+        val bridgeLastSuccessAt: String? = null
     )
 
     private data class ApiRequest(
@@ -129,7 +154,10 @@ class AiAgentController(
     private var messageSequence = 0L
     private var snapshot = Snapshot(
         chats = readChats(),
-        selectedChatId = prefs.getString("selected_chat_id", null)
+        selectedChatId = prefs.getString("selected_chat_id", null),
+        bridgeTestSuccess = if (prefs.contains(LAST_BRIDGE_TEST_SUCCESS_KEY)) prefs.getBoolean(LAST_BRIDGE_TEST_SUCCESS_KEY, false) else null,
+        bridgeTestMessage = prefs.getString(LAST_BRIDGE_TEST_MESSAGE_KEY, null),
+        bridgeLastSuccessAt = prefs.getString(LAST_BRIDGE_SUCCESS_KEY, null)
     )
 
     fun snapshot() = snapshot
@@ -142,6 +170,7 @@ class AiAgentController(
         }
         refreshChats()
         refreshAgentStatus()
+        refreshBridgeStatus()
     }
 
     fun refreshChats() {
@@ -335,6 +364,66 @@ class AiAgentController(
                 )
             }.onFailure { error ->
                 update(agentControlBusy = false, agentControlMessage = friendlyAgentControlError(error))
+            }
+        }
+    }
+
+    fun refreshBridgeStatus() {
+        if (profile == null) {
+            update(bridgeStatusError = "Önce bir SSH sunucusu seç.")
+            return
+        }
+        update(bridgeStatusBusy = true, bridgeStatusError = null)
+        requestCommand(bridgeStatusCommand(), timeoutMs = 15_000) { result ->
+            result.onSuccess { response ->
+                update(bridgeHealth = parseBridgeHealth(response), bridgeStatusBusy = false, bridgeStatusError = null)
+            }.onFailure { error ->
+                update(bridgeStatusBusy = false, bridgeStatusError = friendlyBridgeHealthError(error))
+            }
+        }
+    }
+
+    fun testBridgeResponse() {
+        if (profile == null) {
+            update(bridgeTestSuccess = false, bridgeTestMessage = "Önce bir SSH sunucusu seç.")
+            return
+        }
+        if (snapshot.bridgeTestBusy) return
+        val testConversationId = UUID.randomUUID().toString()
+        val testPrompt = "Yalnızca DYSSH-OK yaz."
+        val encoded = Base64.encodeToString(testPrompt.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        update(bridgeTestBusy = true, bridgeTestSuccess = null, bridgeTestMessage = "Uçtan uca yanıt testi çalışıyor…")
+        requestCommand(
+            bridgeCommand(testConversationId, "--prompt-b64 $encoded"),
+            timeoutMs = RESPONSE_TIMEOUT_MS
+        ) { askResult ->
+            val answer = askResult.getOrNull()?.optString("response").orEmpty().trim()
+            val answerOk = askResult.isSuccess && answer.contains("DYSSH-OK", ignoreCase = true)
+            val failure = askResult.exceptionOrNull()?.let(::friendlyBridgeTestError)
+                ?: if (!answerOk) "Model test için beklenen kısa yanıtı vermedi." else null
+            requestCommand(bridgeCommand(testConversationId, "--delete-conversation"), timeoutMs = 15_000) { cleanupResult ->
+                val cleanupOk = cleanupResult.getOrNull()?.optBoolean("ok") == true
+                val succeeded = answerOk && cleanupOk
+                val now = currentTimeLabel()
+                if (answerOk) {
+                    prefs.edit().putString(LAST_BRIDGE_SUCCESS_KEY, now).apply()
+                }
+                val message = when {
+                    !answerOk -> failure ?: "Uçtan uca yanıt testi başarısız oldu."
+                    !cleanupOk -> "Yanıt geldi, ancak geçici test geçmişi silinemedi."
+                    else -> "Yanıt veriyor · test geçmişi silindi."
+                }
+                prefs.edit()
+                    .putBoolean(LAST_BRIDGE_TEST_SUCCESS_KEY, succeeded)
+                    .putString(LAST_BRIDGE_TEST_MESSAGE_KEY, message)
+                    .apply()
+                update(
+                    bridgeTestBusy = false,
+                    bridgeTestSuccess = succeeded,
+                    bridgeTestMessage = message,
+                    bridgeLastSuccessAt = if (answerOk) now else snapshot.bridgeLastSuccessAt
+                )
+                refreshBridgeStatus()
             }
         }
     }
@@ -543,6 +632,9 @@ class AiAgentController(
         return "/usr/bin/python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --conversation-id $chatId $arguments"
     }
 
+    private fun bridgeStatusCommand(): String =
+        "/usr/bin/python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --status"
+
     private fun requestCommand(
         command: String,
         priority: Int = 10,
@@ -626,6 +718,59 @@ class AiAgentController(
             integrationVersion = response.optString("integration_version", "Bilinmiyor")
         )
 
+    private fun parseBridgeHealth(response: JSONObject) = BridgeHealthStatus(
+        checkedAt = response.optString("checked_at", "unknown"),
+        bridgeVersion = response.optString("bridge_version", "unknown"),
+        bridgeFileExists = response.optBoolean("bridge_file_exists"),
+        bridgeRunnable = response.optBoolean("bridge_runnable"),
+        updaterTimerState = response.optString("updater_timer_state", "unknown"),
+        updaterTimerLastTrigger = response.optString("updater_timer_last_trigger", "unknown"),
+        updaterTimerNextTrigger = response.optString("updater_timer_next_trigger", "unknown"),
+        updaterLastResult = response.optString("updater_last_result", "unknown"),
+        updaterLastCheck = response.optString("updater_last_check", "unknown"),
+        updaterTargetVersion = response.optString("updater_target_version", "unknown"),
+        updaterErrorCode = response.optString("updater_error_code"),
+        updaterErrorSummary = response.optString("updater_error_summary"),
+        zeroClawServiceState = response.optString("zeroclaw_service_state", "unknown"),
+        zeroClawServiceLoaded = response.optBoolean("zeroclaw_service_loaded"),
+        zeroClawServiceActive = response.optBoolean("zeroclaw_service_active")
+    )
+
+    private fun friendlyBridgeHealthError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("No such file", true) || message.contains("can't open file", true) ->
+                "Köprü dosyası bulunamadı; VM updater durumunu kontrol et."
+            message.contains("unrecognized arguments", true) || message.contains("invalid choice", true) ->
+                "VM köprüsü uygulamayla uyumsuz; updater güncellemesini kontrol et."
+            message.contains("SSH bağlantısı etkin değil", true) || message.contains("disconnected", true) ->
+                "SSH bağlantısı kesildi; bağlantıyı yenile."
+            else -> "Köprü durumu alınamadı: " + message.take(180).ifBlank { "bilinmeyen hata" }
+        }
+    }
+
+    private fun friendlyBridgeTestError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("timed out", true) || message.contains("zaman aşımı", true) ->
+                "ZeroClaw A2A/model yanıtı zaman aşımına uğradı."
+            message.contains("127.0.0.1:42617", true) ->
+                "ZeroClaw A2A gateway VM'de erişilemiyor."
+            message.contains("pairing", true) || message.contains("token", true) ->
+                "ZeroClaw eşleştirme doğrulaması başarısız; VM gateway durumunu kontrol et."
+            message.contains("A2A", true) || message.contains("ops agent", true) ->
+                "ZeroClaw A2A/ops agent test isteğini reddetti."
+            message.contains("SSH bağlantısı etkin değil", true) || message.contains("disconnected", true) ->
+                "VM SSH bağlantısı kesildi."
+            message.contains("unrecognized arguments", true) || message.contains("invalid choice", true) ->
+                "Köprü sürümü uygulamayla uyumsuz; VM updater'ını kontrol et."
+            else -> "Yanıt testi başarısız: " + message.take(180).ifBlank { "bilinmeyen hata" }
+        }
+    }
+
+    private fun currentTimeLabel(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+
     private fun friendlyAgentControlError(error: Throwable): String = friendlyError(error)
 
     private fun friendlyError(error: Throwable): String {
@@ -656,7 +801,14 @@ class AiAgentController(
         historyLoading: Boolean = snapshot.historyLoading,
         agentRuntimeStatus: AgentRuntimeStatus? = snapshot.agentRuntimeStatus,
         agentControlBusy: Boolean = snapshot.agentControlBusy,
-        agentControlMessage: String? = snapshot.agentControlMessage
+        agentControlMessage: String? = snapshot.agentControlMessage,
+        bridgeHealth: BridgeHealthStatus? = snapshot.bridgeHealth,
+        bridgeStatusBusy: Boolean = snapshot.bridgeStatusBusy,
+        bridgeStatusError: String? = snapshot.bridgeStatusError,
+        bridgeTestBusy: Boolean = snapshot.bridgeTestBusy,
+        bridgeTestSuccess: Boolean? = snapshot.bridgeTestSuccess,
+        bridgeTestMessage: String? = snapshot.bridgeTestMessage,
+        bridgeLastSuccessAt: String? = snapshot.bridgeLastSuccessAt
     ) {
         snapshot = Snapshot(
             status = status,
@@ -673,7 +825,14 @@ class AiAgentController(
             historyLoading = historyLoading,
             agentRuntimeStatus = agentRuntimeStatus,
             agentControlBusy = agentControlBusy,
-            agentControlMessage = agentControlMessage
+            agentControlMessage = agentControlMessage,
+            bridgeHealth = bridgeHealth,
+            bridgeStatusBusy = bridgeStatusBusy,
+            bridgeStatusError = bridgeStatusError,
+            bridgeTestBusy = bridgeTestBusy,
+            bridgeTestSuccess = bridgeTestSuccess,
+            bridgeTestMessage = bridgeTestMessage,
+            bridgeLastSuccessAt = bridgeLastSuccessAt
         )
         changed(snapshot)
     }
@@ -750,6 +909,9 @@ class AiAgentController(
         private const val HISTORY_PAGE_SIZE = 12
         private const val RESPONSE_TIMEOUT_MS = 300_000
         private const val CHATS_KEY = "zeroclaw_chat_metadata"
+        private const val LAST_BRIDGE_SUCCESS_KEY = "zeroclaw_bridge_last_success"
+        private const val LAST_BRIDGE_TEST_SUCCESS_KEY = "zeroclaw_bridge_last_test_success"
+        private const val LAST_BRIDGE_TEST_MESSAGE_KEY = "zeroclaw_bridge_last_test_message"
         private val UUID_PATTERN = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }
 }
