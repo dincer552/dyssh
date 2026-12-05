@@ -54,7 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,10 +75,12 @@ import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.launch
 
-private val AppBackground = Color(0xFF080D12)
-private val AppPanel = Color(0xFF121B24)
-private val AppGreen = Color(0xFF38D98A)
-private val AppMuted = Color(0xFF91A1B2)
+private val AppBackground = Color(0xFFF5F7F5)
+private val AppPanel = Color.White
+private val AppGreen = Color(0xFF168A5A)
+private val AppMuted = Color(0xFF69756E)
+private val Ink = Color(0xFF20252B)
+private val Line = Color(0xFFE4EAE6)
 
 class MainActivity : ComponentActivity() {
     private lateinit var playUpdateManager: PlayAppUpdateManager
@@ -100,12 +102,12 @@ class MainActivity : ComponentActivity() {
         DiagnosticsLog.record(this, "APP_START", "DYSSH başlatıldı.")
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(
+                colorScheme = lightColorScheme(
                     primary = AppGreen,
                     onPrimary = Color(0xFF06130C),
                     background = AppBackground,
                     surface = AppPanel,
-                    onSurface = Color.White
+                    onSurface = Ink
                 )
             ) {
                 MainScreen(
