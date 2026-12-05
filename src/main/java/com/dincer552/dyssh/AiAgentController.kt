@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
 import com.dincer552.dyssh.ssh.SshConnectionManager
 import com.dincer552.dyssh.ssh.SshServerProfile
 import com.dincer552.dyssh.security.SecureKeyStorage
@@ -567,14 +566,6 @@ class AiAgentController(
         prefs.edit().putString("selected_chat_id", chatId).apply()
     }
 
-    private fun bridgeCommand(chatId: String, arguments: String): String {
-        require(chatId.matches(UUID_PATTERN)) { "Sohbet kimliği geçersiz." }
-        return "/usr/bin/python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --conversation-id $chatId $arguments"
-    }
-
-    private fun bridgeStatusCommand(): String =
-        "/usr/bin/python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --status"
-
     private fun requestCommand(
         command: String,
         priority: Int = 10,
@@ -657,61 +648,6 @@ class AiAgentController(
             zeroClawPid = response.optLong("zeroclaw_main_pid"),
             integrationVersion = response.optString("integration_version", "Bilinmiyor")
         )
-
-    private fun parseBridgeHealth(response: JSONObject) = BridgeHealthStatus(
-        checkedAt = response.optString("checked_at", "unknown"),
-        bridgeVersion = response.optString("bridge_version", "unknown"),
-        bridgeFileExists = response.optBoolean("bridge_file_exists"),
-        bridgeRunnable = response.optBoolean("bridge_runnable"),
-        updaterTimerState = response.optString("updater_timer_state", "unknown"),
-        updaterTimerLastTrigger = response.optString("updater_timer_last_trigger", "unknown"),
-        updaterTimerNextTrigger = response.optString("updater_timer_next_trigger", "unknown"),
-        updaterLastResult = response.optString("updater_last_result", "unknown"),
-        updaterLastCheck = response.optString("updater_last_check", "unknown"),
-        updaterTargetVersion = response.optString("updater_target_version", "unknown"),
-        updaterErrorCode = response.optString("updater_error_code"),
-        updaterErrorSummary = response.optString("updater_error_summary"),
-        zeroClawServiceState = response.optString("zeroclaw_service_state", "unknown"),
-        zeroClawServiceLoaded = response.optBoolean("zeroclaw_service_loaded"),
-        zeroClawServiceActive = response.optBoolean("zeroclaw_service_active")
-    )
-
-    private fun friendlyBridgeHealthError(error: Throwable): String {
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("No such file", true) || message.contains("can't open file", true) ->
-                "Köprü dosyası bulunamadı; VM updater durumunu kontrol et."
-            message.contains("unrecognized arguments", true) || message.contains("invalid choice", true) ->
-                "VM köprüsü uygulamayla uyumsuz; updater güncellemesini kontrol et."
-            message.contains("SSH bağlantısı etkin değil", true) || message.contains("disconnected", true) ->
-                "SSH bağlantısı kesildi; bağlantıyı yenile."
-            else -> "Köprü durumu alınamadı: " + message.take(180).ifBlank { "bilinmeyen hata" }
-        }
-    }
-
-    private fun friendlyBridgeTestError(error: Throwable): String {
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("timed out", true) || message.contains("zaman aşımı", true) ->
-                "ZeroClaw A2A/model yanıtı zaman aşımına uğradı."
-            message.contains("127.0.0.1:42617", true) ->
-                "ZeroClaw A2A gateway VM'de erişilemiyor."
-            message.contains("pairing", true) || message.contains("token", true) ->
-                "ZeroClaw eşleştirme doğrulaması başarısız; VM gateway durumunu kontrol et."
-            message.contains("A2A", true) || message.contains("ops agent", true) ->
-                "ZeroClaw A2A/ops agent test isteğini reddetti."
-            message.contains("SSH bağlantısı etkin değil", true) || message.contains("disconnected", true) ->
-                "VM SSH bağlantısı kesildi."
-            message.contains("unrecognized arguments", true) || message.contains("invalid choice", true) ->
-                "Köprü sürümü uygulamayla uyumsuz; VM updater'ını kontrol et."
-            else -> "Yanıt testi başarısız: " + message.take(180).ifBlank { "bilinmeyen hata" }
-        }
-    }
-
-    private fun currentTimeLabel(): String =
-        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-
-    private fun friendlyAgentControlError(error: Throwable): String = friendlyError(error)
 
     private fun friendlyError(error: Throwable): String {
         val message = error.message.orEmpty()
