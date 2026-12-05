@@ -249,8 +249,20 @@ systemctl restart dyssh-ai-agent.service
 echo "[5/5] Kurulum kontrol ediliyor..."
 sleep 2
 if ! systemctl is-active --quiet dyssh-ai-agent.service; then
+  echo "Yeni DYSSH agent sağlıklı başlamadı; önceki kod geri yükleniyor." >&2
+  for file in agent.py store.py github_app.py; do
+    previous="$APP_DIR/$file.backup-$BACKUP_SUFFIX"
+    if [[ -f "$previous" ]]; then
+      cp -p -- "$previous" "$APP_DIR/$file"
+    else
+      rm -f -- "$APP_DIR/$file"
+    fi
+  done
+  systemctl daemon-reload
+  systemctl restart dyssh-ai-agent.service || true
   systemctl status dyssh-ai-agent.service --no-pager || true
   journalctl -u dyssh-ai-agent.service -n 40 --no-pager || true
+  echo "Kod geri alma denendi. Önceki dosya yedekleri: $APP_DIR/*.backup-$BACKUP_SUFFIX" >&2
   exit 1
 fi
 
