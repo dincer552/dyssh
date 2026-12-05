@@ -21,5 +21,7 @@ jobs:
         run: |
           python -m py_compile vm-agent/agent.py vm-agent/test_agent.py
           python -m unittest discover -s vm-agent -p 'test_*.py' -v
-      - name: Validate installer shell syntax
-        run: bash -n vm-agent/install-ai-agent.sh
+      - name: Validate installer and deployment shell syntax
+        run: |
+          bash -n vm-agent/install-ai-agent.sh
+          bash -n vm-agent/deploy-azure-vm.sh
