@@ -48,7 +48,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 private val VmBackground = Color(0xFFF5F7F5)
-private val VmPanel = VmInk
+private val VmPanel = Color.White
 private val VmGreen = Color(0xFF168A5A)
 private val VmMuted = Color(0xFF69756E)
 private val VmRed = Color(0xFFB54747)
