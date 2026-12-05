@@ -316,8 +316,8 @@ private fun MainScreen(
                 onCancelTask = { aiController.cancelTask(it) },
                 onResumeTask = { aiController.resumeTask(it) },
                 onRefreshAgentStatus = { aiController.refreshAgentStatus() },
-                onRefreshBridgeStatus = { aiController.refreshBridgeStatus() },
-                onTestBridgeResponse = { aiController.testBridgeResponse() },
+                onRefreshGatewayStatus = { aiController.refreshGatewayStatus() },
+                onTestGatewayConnection = { aiController.testGatewayConnection() },
                 onRestartAgent = { aiController.restartAgent() }
             )
 
@@ -465,7 +465,7 @@ private fun AiCommandPanel(
  profile:SshServerProfile?, snapshot:AiAgentController.Snapshot, answerFontSize:Float, onAnswerFontSizeChange:(Float)->Unit,
  onSend:(SshServerProfile?,String)->Unit, onCreateChat:()->Unit, onSelectChat:(String)->Unit, onRenameChat:(String)->Unit,
  onDeleteChat:()->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit, onSelectTask:(String)->Unit,
- onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshBridgeStatus:()->Unit, onTestBridgeResponse:()->Unit, onRestartAgent:()->Unit
+ onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshGatewayStatus:()->Unit, onTestGatewayConnection:()->Unit, onRestartAgent:()->Unit
 ) {
  val context=LocalContext.current
  val wideLayout=context.resources.configuration.screenWidthDp>=840
@@ -513,7 +513,7 @@ private fun AiCommandPanel(
        DropdownMenuItem(text={Text("Task adını değiştir")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
        DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
-       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshBridgeStatus();onRefresh();menuOpen=false})
+       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshGatewayStatus();onRefresh();menuOpen=false})
        DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
       }
      }
@@ -543,7 +543,6 @@ private fun AiCommandPanel(
     }
      }
 
-    val bridgeHealth = snapshot.bridgeHealth
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -552,10 +551,10 @@ private fun AiCommandPanel(
        TextButton(onClick=onRefreshAgentStatus,enabled=!snapshot.agentControlBusy){Text("VM durumu",fontSize=10.sp)}
       }
       Text("zeroclaw.dinceryuksek.com · SSH ile güvenli ilk eşleştirme · Token Android Keystore'da",color=AppMuted,fontSize=9.sp,maxLines=2)
-      snapshot.bridgeTestMessage?.let { Text(it,color=if(snapshot.bridgeTestSuccess==false)Color(0xFFB54747)else AppMuted,fontSize=9.sp,maxLines=2) }
+      snapshot.gatewayTestMessage?.let { Text(it,color=if(snapshot.gatewayTestSuccess==false)Color(0xFFB54747)else AppMuted,fontSize=9.sp,maxLines=2) }
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-       TextButton(onClick=onTestBridgeResponse,enabled=profile!=null&&!snapshot.bridgeTestBusy) {
-        if(snapshot.bridgeTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen)
+       TextButton(onClick=onTestGatewayConnection,enabled=profile!=null&&!snapshot.gatewayTestBusy) {
+        if(snapshot.gatewayTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen)
         else Text("Bağlantıyı test et",fontSize=10.sp)
        }
        TextButton(onClick={restartOpen=true},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true){Text("ZeroClaw yeniden başlat",fontSize=10.sp)}
