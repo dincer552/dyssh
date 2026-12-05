@@ -155,6 +155,8 @@ class AiAgentController(
     private var snapshot = Snapshot(
         chats = readChats(),
         selectedChatId = prefs.getString("selected_chat_id", null),
+        bridgeTestSuccess = if (prefs.contains(LAST_BRIDGE_TEST_SUCCESS_KEY)) prefs.getBoolean(LAST_BRIDGE_TEST_SUCCESS_KEY, false) else null,
+        bridgeTestMessage = prefs.getString(LAST_BRIDGE_TEST_MESSAGE_KEY, null),
         bridgeLastSuccessAt = prefs.getString(LAST_BRIDGE_SUCCESS_KEY, null)
     )
 
@@ -411,6 +413,10 @@ class AiAgentController(
                     !cleanupOk -> "Yanıt geldi, ancak geçici test geçmişi silinemedi."
                     else -> "Yanıt veriyor · test geçmişi silindi."
                 }
+                prefs.edit()
+                    .putBoolean(LAST_BRIDGE_TEST_SUCCESS_KEY, succeeded)
+                    .putString(LAST_BRIDGE_TEST_MESSAGE_KEY, message)
+                    .apply()
                 update(
                     bridgeTestBusy = false,
                     bridgeTestSuccess = succeeded,
@@ -904,6 +910,8 @@ class AiAgentController(
         private const val RESPONSE_TIMEOUT_MS = 300_000
         private const val CHATS_KEY = "zeroclaw_chat_metadata"
         private const val LAST_BRIDGE_SUCCESS_KEY = "zeroclaw_bridge_last_success"
+        private const val LAST_BRIDGE_TEST_SUCCESS_KEY = "zeroclaw_bridge_last_test_success"
+        private const val LAST_BRIDGE_TEST_MESSAGE_KEY = "zeroclaw_bridge_last_test_message"
         private val UUID_PATTERN = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }
 }
