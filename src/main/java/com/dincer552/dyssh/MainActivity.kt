@@ -517,12 +517,12 @@ private fun AiCommandPanel(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("DYSSH AI", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 val runningCount = snapshot.tasks.count { it.status in setOf("running", "resuming") }
-                val queuedCount = snapshot.tasks.count { it.status == "queued" }
+                val queuedCount = snapshot.tasks.count { it.status in setOf("queued", "waiting") }
                 Text(
                     snapshot.agentRuntimeStatus?.let {
-                        "${it.version} · ${if (it.serviceActive) "Çalışıyor" else it.serviceState}"
+                        "DYSSH AI Agent v${it.dysshAgentVersion} · ${if (it.dysshAgentServiceActive) "Çalışıyor" else it.dysshAgentServiceState}"
                     } ?: snapshot.agentControlMessage ?: "Agent sürümü yükleniyor…",
-                    color = if (snapshot.agentRuntimeStatus?.serviceActive == true) AppGreen else AppMuted,
+                    color = if (snapshot.agentRuntimeStatus?.dysshAgentServiceActive == true) AppGreen else AppMuted,
                     fontSize = 10.sp,
                     maxLines = 1
                 )
@@ -631,10 +631,10 @@ private fun AiCommandPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 val agent = snapshot.agentRuntimeStatus
                                 Text(
-                                    agent?.version ?: "ZeroClaw sürümü alınamadı",
+                                    "DYSSH AI Agent · v${agent?.dysshAgentVersion ?: "?"}",
                                     color = Color(0xFF20252B),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -642,23 +642,39 @@ private fun AiCommandPanel(
                                 )
                                 Text(
                                     if (agent != null) {
-                                        "Servis: ${agent.serviceState} · Entegrasyon v${agent.integrationVersion} · ${agent.sourceCommit.take(7)}"
-                                    } else snapshot.agentControlMessage ?: "VM agent kontrol bilgisi bekleniyor",
+                                        "Servis: ${agent.dysshAgentServiceState} · ${agent.dysshAgentServiceEnabled} · SHA ${agent.dysshAgentFingerprint.take(8)}"
+                                    } else snapshot.agentControlMessage ?: "DYSSH agent durumu bekleniyor",
                                     color = Color(0xFF68727D),
                                     fontSize = 9.sp,
                                     maxLines = 2
                                 )
+                                Text(
+                                    if (agent != null) {
+                                        "ZeroClaw: ${agent.zeroClawVersion} · ${agent.zeroClawServiceState} · ${agent.zeroClawServiceEnabled}"
+                                    } else "ZeroClaw sürümü bekleniyor",
+                                    color = Color(0xFF68727D),
+                                    fontSize = 9.sp,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "DYSSH sohbetleri DYSSH AI Agent servisini kullanır; ZeroClaw ayrı servistir.",
+                                    color = Color(0xFF7B838C),
+                                    fontSize = 8.sp,
+                                    maxLines = 2
+                                )
                             }
-                            TextButton(
-                                onClick = onRefreshAgentStatus,
-                                enabled = !snapshot.agentControlBusy,
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 3.dp)
-                            ) { Text("YENİLE", fontSize = 9.sp) }
-                            OutlinedButton(
-                                onClick = { showRestartAgentDialog = true },
-                                enabled = !snapshot.agentControlBusy && snapshot.agentRuntimeStatus != null,
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)
-                            ) { Text("YENİDEN BAŞLAT", fontSize = 8.sp, maxLines = 1) }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TextButton(
+                                    onClick = onRefreshAgentStatus,
+                                    enabled = !snapshot.agentControlBusy,
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 3.dp)
+                                ) { Text("YENİLE", fontSize = 9.sp) }
+                                OutlinedButton(
+                                    onClick = { showRestartAgentDialog = true },
+                                    enabled = !snapshot.agentControlBusy && snapshot.agentRuntimeStatus?.dysshAgentServiceLoaded == true,
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                                ) { Text("AGENT'I YENİDEN BAŞLAT", fontSize = 8.sp, maxLines = 1) }
+                            }
                         }
                     }
 
@@ -1044,9 +1060,9 @@ private fun AiCommandPanel(
     if (showRestartAgentDialog) {
         AlertDialog(
             onDismissRequest = { showRestartAgentDialog = false },
-            title = { Text("ZeroClaw yeniden başlatılsın mı?") },
+            title = { Text("DYSSH AI Agent yeniden başlatılsın mı?") },
             text = {
-                Text("ZeroClaw servisi yeniden başlatılacak. Bu sırada devam eden model çağrısı kesilebilir. ZeroClaw'ın kendi arka plan görevlerinden yarım kalanlar 'Lost/Kesildi' olarak işaretlenebilir; otomatik devam garantisi yoktur. Yeniden başlatmadan önce önemli işi tamamladığından emin ol.")
+                Text("DYSSH sohbet ve görev servisi yeniden başlatılacak. Görevler SQLite veritabanında checkpoint ile saklanır; servis açılınca yarım kalan görevler devam ettirilmek üzere kuyruğa alınır. Tamamlanmamış araç çağrılarının sonucu belirsiz olabilir; otomatik tekrar çalıştırılmaz, önce mevcut durum kontrol edilir.")
             },
             confirmButton = {
                 TextButton(
