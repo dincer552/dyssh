@@ -177,6 +177,7 @@ class AiAgentController(
             checkpoints = emptyList(),
             hasOlderMessages = false,
             olderMessagesCursor = null,
+            historyLoading = false,
             status = "Yeni ZeroClaw sohbeti hazır.",
             busy = false
         )
