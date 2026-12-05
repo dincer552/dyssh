@@ -115,13 +115,13 @@ class AgentSafetyTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in next_selected], ["c1"])
 
     def test_shell_commands_are_serialized_with_a_bounded_wait(self):
-        agent.COMMAND_LOCK.acquire()
+        agent.LOCAL_MUTATION_LOCK.acquire()
         try:
             with patch.object(agent, "COMMAND_QUEUE_TIMEOUT", 0.01):
-                with self.assertRaisesRegex(TimeoutError, "Başka bir VM komutu çalışıyor"):
+                with self.assertRaisesRegex(TimeoutError, "Başka bir VM değişikliği çalışıyor"):
                     agent.execute_tool("run_command", {"command": "echo test"}, "task-1")
         finally:
-            agent.COMMAND_LOCK.release()
+            agent.LOCAL_MUTATION_LOCK.release()
 
     def test_persistent_job_queue_and_events(self):
         with tempfile.TemporaryDirectory() as temp:
