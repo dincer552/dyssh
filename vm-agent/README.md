@@ -1,140 +1,40 @@
-# DYSSH autonomous VM AI agent
+# DYSSH AI agent geçişi
 
-This is the persistent, SSH-controlled NVIDIA Nemotron worker used by the DYSSH Android
-chat panel. Conversations, messages, tasks, events, memory summaries and checkpoints are
-stored in SQLite on the VM. Each conversation is isolated by its own stable ID.
+DYSSH Android sohbeti ZeroClaw `ops` agent'ına bağlanır. Mesajlar Android uygulamasının mevcut, doğrulanmış SSH/Cloudflare Access bağlantısından VM'deki ZeroClaw köprüsüne iletilir; NVIDIA API anahtarı VM'de kalır. Android'e anahtar veya ZeroClaw gateway token'ı gönderilmez.
 
-## VM install
+Güncel VM kurulumunda `zeroclaw.service` tek AI çalışma servisidir. Android sohbeti yanıtları için `dyssh-ai-agent.service` veya NVIDIA NIM worker çalıştırılmaz. ZeroClaw köprüsü `dincer552/zeroclawdyssh` release paketiyle `~/.zeroclaw/dyssh-zeroclaw-bridge.py` yoluna kurulur ve VM updater tarafından güncellenir.
 
-The installer reuses `NVIDIA_API_KEY` and `NVIDIA_MODEL` from the existing
-`/etc/ai-developer/agent.env` created by the My App Store AI Developer setup.
-It does not print the key, expose an HTTP port, install a local model, or change
-Azure NSG/firewall rules.
+## Eski DYSSH worker
 
-Install the VM agent from a reviewed commit (replace the example with its full commit SHA):
+`agent.py`, `store.py`, `github_app.py`, SQLite sohbet/görev veritabanı ve `dyssh-ai-agent.service` eski, artık kullanılmayan mimaridir. `install-ai-agent.sh` yalnızca geri dönüş/inceleme için tutulur; normal dağıtım akışı tarafından çağrılmaz.
+
+Kaldırma betiği systemd servisini durdurup birim dosyasını kaldırır. Geri dönüş için birim dosyasının yedeğini `/var/backups/dyssh-ai-agent/` altında tutar. Aşağıdaki eski dosyaları ve verileri silmez:
+
+- `/opt/dyssh-ai/`
+- `/etc/dyssh-ai/` (NVIDIA anahtarı dahil)
+- `/var/lib/dyssh-ai/` (SQLite sohbet, görev ve checkpoint verileri)
+- eski JSON görev dosyaları
+
+Yeni Android sürümünün ZeroClaw üzerinden yanıt verdiği doğrulandıktan sonra, VM’de şu komutla eski servisi kapatıp kaldır:
+
+```bash
+bash ~/.zeroclaw/agents/ops/workspace/dyssh/vm-agent/remove-ai-agent.sh
+```
+
+Mevcut checkout yolu farklıysa betiği DYSSH deposundaki `vm-agent/remove-ai-agent.sh` dosyasından çalıştır. Normal dağıtım betiği (`deploy-azure-vm.sh`) bu kaldırmayı da uygular.
+
+## ZeroClaw köprüsü
+
+Köprü yalnızca loopback'teki ZeroClaw A2A servisine bağlanır. Eşleştirme token'ı ve her sohbetin son mesajları VM'de sahibi dışına kapalı izinlerle saklanır. Sohbet geçmişleri ayrı tutulur. Android sadece kullanıcı mesajını ve sohbet kimliğini mevcut SSH oturumundan gönderir; NVIDIA anahtarı hiçbir zaman telefona taşınmaz.
+
+ZeroClaw A2A `SendMessage` senkron çalışır. Android istekleri tamamlanana kadar açık SSH kanalında bekler; eski kalıcı görev kuyruğu, görev iptali/checkpoint devam ettirme akışı bu sohbet yolunda yoktur. Uzun veya yan etkili işlemler için ZeroClaw `ops` risk profili ve onay kontrolleri geçerlidir.
+
+## Eski worker kurulumu
+
+Aşağıdaki kurulum yalnızca eski NVIDIA worker'ı geri yüklemek için saklanmıştır. Güncel dağıtımda çalıştırma:
 
 ```bash
 DYSSH_AI_REF="<commit-sha>"
 curl -fsSL "https://raw.githubusercontent.com/dincer552/dyssh/${DYSSH_AI_REF}/vm-agent/install-ai-agent.sh" \
-  | sudo env DYSSH_AI_REF="$DYSSH_AI_REF" bash
-```
-
-For GitHub App access, pass the non-secret App ID, installation ID and account owner
-to the installer. The existing private key stays at `/etc/dyssh-ai/github-app.pem`;
-it is never downloaded by the installer or sent to Android/NVIDIA:
-
-```bash
-curl -fsSL "https://raw.githubusercontent.com/dincer552/dyssh/${DYSSH_AI_REF}/vm-agent/install-ai-agent.sh" \
-  | sudo env DYSSH_AI_REF="$DYSSH_AI_REF" \
-      DYSSH_GITHUB_APP_ID="<app-id>" \
-      DYSSH_GITHUB_APP_INSTALLATION_ID="<installation-id>" \
-      DYSSH_GITHUB_APP_OWNER="<github-owner>" bash
-```
-
-GitHub access is limited to repositories belonging to the configured installation owner.
-Repository operations receive a 10-minute installation token scoped to one repository and
-only the permissions required for that action; inventory listing uses metadata-read access
-only. Reads cover repository files and Actions runs/job logs. A requested code change creates
-or advances `dyssh-ai/<task-id>` from the repository's
-default branch; it cannot write workflow/security/credential files, modify the default
-branch, merge, dispatch workflows or publish releases. Review and merge that branch through
-GitHub when ready. The GitHub App must have metadata/content read, Actions read and Contents
-write permissions as needed; the worker requests only the narrow per-call subset.
-
-The installer creates:
-
-- `/opt/dyssh-ai/agent.py`, `store.py` and `github_app.py`: task worker, SQLite data layer and
-  repository-scoped GitHub App client.
-- `/etc/dyssh-ai/agent.env`: NVIDIA credentials and model, not stored in the app.
-- `/var/lib/dyssh-ai/state.sqlite3`: durable conversations, tasks, messages, events, memory and checkpoints.
-- `/var/lib/dyssh-ai/jobs` and `/var/lib/dyssh-ai/events`: legacy JSON data retained for migration and rollback.
-- `dyssh-ai-agent.service`: systemd worker which continues after the phone disconnects.
-
-The installer preserves a valid existing NVIDIA configuration, does not modify sudoers, and
-does not stop or reconfigure ZeroClaw or Cloudflare. Legacy JSON tasks are imported once and
-their source files are retained. Legacy unfinished jobs without checkpoints are not replayed,
-because their last side effect cannot be determined safely.
-
-The agent now reports a multi-step plan and phase updates, retries transient NVIDIA HTTP and
-network failures with bounded exponential backoff, compacts old conversation context while
-preserving the original request and recent tool exchanges, limits oversized tool batches,
-detects repeated identical mutations, and marks empty model replies as failed rather than
-falsely successful. There is no AI-step ceiling; a task continues until the model completes it
-or the user cancels it. Command-level timeouts and security deny rules remain active.
-After a worker restart, persisted checkpoints restore tasks that have not crossed an uncertain
-tool execution. If a command was in flight at the restart, it is not replayed automatically;
-the model is asked to inspect the resulting VM state first. Old conversation context is
-summarized through the configured NVIDIA model and remains isolated to that conversation.
-
-## Security / authority
-
-The service listens on no network port. DYSSH submits and polls jobs through the
-existing authenticated SSH connection by invoking the local CLI.
-
-The agent runs as the configured SSH login user. The installer does not grant blanket
-passwordless sudo; privileged operations only work when that account already has the required
-permissions. The agent has deny rules for high-impact destructive commands, credential paths,
-shell-based Git pushes and credential access, cloud resource deletion and actions likely to lock
-out SSH. These controls are defense-in-depth, not a guarantee against a compromised model. Keep
-VM backups and grant only the permissions you actually need.
-
-The NVIDIA key is held on the VM and is never included in Android requests.
-The user prompt, selected tool calls, command output and task event messages are
-sent to NVIDIA for inference. Do not ask the agent to process confidential data
-that must not leave the VM.
-
-## ZeroClaw `ops` bridge (optional)
-
-The bridge can use the existing ZeroClaw daemon without starting a second agent
-process. Its fixed, base64-encoded prompt command is invoked over the
-verified SSH session. The VM-side bridge pairs with the daemon locally and
-calls the documented A2A `SendMessage` endpoint at `127.0.0.1:42617`; the
-pairing token and recent chat history are stored under `~/.zeroclaw/dyssh-android/`
-with owner-only permissions. Since this ZeroClaw A2A server does not support
-`contextId` continuation, the bridge prepends the last six user/assistant
-messages to each new request. Neither the NVIDIA API key nor the gateway
-token is sent to or stored by Android. The current Android chat/task flow uses
-the persistent NIM worker above; this optional bridge is not required for it
-and does not change the ZeroClaw service.
-
-Install the bridge as the ZeroClaw service user:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/dincer552/dyssh/main/vm-agent/install-zeroclaw-bridge.sh | bash
-```
-
-The A2A server and `ops` alias must be enabled for the gateway. If they are not,
-enable them while keeping the listener on loopback, then restart ZeroClaw:
-
-```bash
-~/.cargo/bin/zeroclaw config set a2a.server.bind 127.0.0.1 --no-interactive
-~/.cargo/bin/zeroclaw config set a2a.server.enabled true --no-interactive
-~/.cargo/bin/zeroclaw config set agents.ops.a2a.published true --no-interactive
-sudo systemctl restart zeroclaw.service
-ss -ltn | grep '127.0.0.1:42617'
-```
-
-This does not expose a new port or change Cloudflare. The bridge never changes
-the ops risk profile: shell and file-write tools remain configured to require
-approval. ZeroClaw's A2A `SendMessage` call is synchronous and does not provide
-task progress or remote cancellation.
-
-## Task CLI
-
-```bash
-python3 /opt/dyssh-ai/agent.py list --limit 10
-python3 /opt/dyssh-ai/agent.py status --id JOB_UUID --after 0
-python3 /opt/dyssh-ai/agent.py cancel --id JOB_UUID
-```
-
-The Android client invokes the JSON task API over the existing authenticated SSH session;
-it does not expose an HTTP endpoint. Task IDs and conversation IDs are independent, and
-deleting a conversation cascades through its messages, tasks, events and checkpoints.
-
-## Validation
-
-```bash
-python3 -m py_compile vm-agent/agent.py vm-agent/github_app.py vm-agent/store.py vm-agent/test_agent.py vm-agent/test_github_app.py vm-agent/test_store.py
-python3 -m unittest discover -s vm-agent -p 'test_*.py' -v
-bash -n vm-agent/install-ai-agent.sh
+  | sudo env DYSSH_AI_REF="${DYSSH_AI_REF}" bash
 ```
