@@ -1103,16 +1103,14 @@ def worker() -> None:
 
     # Threads are daemonized deliberately: systemd can stop the parent promptly.
     # Unfinished jobs are recovered from SQLite checkpoints on the next startup.
-    active_threads: dict[str, threading.Thread] = {}
+    active_threads: dict[str, tuple[threading.Thread, str]] = {}
     while not STOP.is_set():
-        for task_id, thread in list(active_threads.items()):
+        for task_id, (thread, _) in list(active_threads.items()):
             if not thread.is_alive():
                 active_threads.pop(task_id, None)
 
         active_conversations = {
-            str(job.get("conversation_id") or "")
-            for job_id in active_threads
-            for job in [persistence.get_task(job_id)]
+            conversation_id for _, conversation_id in active_threads.values()
         }
         capacity = MAX_CONCURRENT_TASKS - len(active_threads)
         if capacity > 0:
@@ -1126,7 +1124,8 @@ def worker() -> None:
                     name=f"dyssh-task-{task_id[:8]}",
                     daemon=True,
                 )
-                active_threads[task_id] = thread
+                conversation_id = str(job.get("conversation_id") or "")
+                active_threads[task_id] = (thread, conversation_id)
                 thread.start()
 
         STOP.wait(0.25 if active_threads else 1.0)
