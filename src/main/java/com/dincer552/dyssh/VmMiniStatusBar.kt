@@ -30,7 +30,10 @@ private val MiniBarMuted = Color(0xFF91A1B2)
 private data class MiniVmMetrics(val cpu: Int, val memoryUsed: Long, val memoryTotal: Long)
 
 @Composable
-fun VmMiniStatusBar(profile: SshServerProfile?, modifier: Modifier = Modifier) {
+fun VmMiniStatusBar(profile: SshServerProfile?, modifier: Modifier = Modifier, dark: Boolean = false) {
+    val barBackground = if (dark) Color(0xFF121B24) else Color.White
+    val barGreen = if (dark) Color(0xFF38D98A) else Color(0xFF168A5A)
+    val barMuted = if (dark) Color(0xFF91A1B2) else Color(0xFF69756E)
     val context = androidx.compose.ui.platform.LocalContext.current
     val manager = remember(profile?.id) { profile?.let { SshConnectionManager(context.applicationContext) } }
     var connected by remember(profile?.id) { mutableStateOf(false) }
@@ -117,17 +120,17 @@ fun VmMiniStatusBar(profile: SshServerProfile?, modifier: Modifier = Modifier) {
     }
 
     Row(
-        modifier=modifier.fillMaxWidth().height(28.dp).background(MiniBarBackground,RoundedCornerShape(8.dp)).padding(horizontal=9.dp),
+        modifier=modifier.fillMaxWidth().height(28.dp).background(barBackground,RoundedCornerShape(8.dp)).padding(horizontal=9.dp),
         verticalAlignment=Alignment.CenterVertically
     ) {
-        Text("●",color=if(metrics!=null) MiniBarGreen else MiniBarMuted,fontSize=8.sp)
+        Text("●",color=if(metrics!=null) barGreen else barMuted,fontSize=8.sp)
         Spacer(Modifier.width(5.dp))
-        Text(profile?.name?:"VM",color=MiniBarMuted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.width(58.dp))
+        Text(profile?.name?:"VM",color=barMuted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.width(58.dp))
         Spacer(Modifier.width(5.dp))
         if(metrics!=null) {
             val used=metrics!!.memoryUsed/(1024.0*1024.0*1024.0)
             val total=metrics!!.memoryTotal/(1024.0*1024.0*1024.0)
-            Text("CPU ${metrics!!.cpu}%  •  RAM ${String.format(Locale.getDefault(),"%.1f",used)}/${String.format(Locale.getDefault(),"%.1f",total)} GiB",color=MiniBarGreen,fontSize=10.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Clip)
+            Text("CPU ${metrics!!.cpu}%  •  RAM ${String.format(Locale.getDefault(),"%.1f",used)}/${String.format(Locale.getDefault(),"%.1f",total)} GiB",color=barGreen,fontSize=10.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Clip)
         } else Text(message,color=MiniBarMuted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
