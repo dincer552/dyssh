@@ -129,9 +129,9 @@ class AiAgentController(
         val bridgeHealth: BridgeHealthStatus? = null,
         val bridgeStatusBusy: Boolean = false,
         val bridgeStatusError: String? = null,
-        val bridgeTestBusy: Boolean = false,
-        val bridgeTestSuccess: Boolean? = null,
-        val bridgeTestMessage: String? = null,
+        val gatewayTestBusy: Boolean = false,
+        val gatewayTestSuccess: Boolean? = null,
+        val gatewayTestMessage: String? = null,
         val bridgeLastSuccessAt: String? = null
     )
 
@@ -168,8 +168,8 @@ class AiAgentController(
     private var snapshot = Snapshot(
         chats = readChats(),
         selectedChatId = prefs.getString("selected_chat_id", null),
-        bridgeTestSuccess = if (prefs.contains(LAST_BRIDGE_TEST_SUCCESS_KEY)) prefs.getBoolean(LAST_BRIDGE_TEST_SUCCESS_KEY, false) else null,
-        bridgeTestMessage = prefs.getString(LAST_BRIDGE_TEST_MESSAGE_KEY, null),
+        gatewayTestSuccess = if (prefs.contains(LAST_GATEWAY_TEST_SUCCESS_KEY)) prefs.getBoolean(LAST_GATEWAY_TEST_SUCCESS_KEY, false) else null,
+        gatewayTestMessage = prefs.getString(LAST_GATEWAY_TEST_MESSAGE_KEY, null),
         bridgeLastSuccessAt = prefs.getString(LAST_BRIDGE_SUCCESS_KEY, null)
     )
 
@@ -183,7 +183,7 @@ class AiAgentController(
         }
         refreshChats()
         refreshAgentStatus()
-        refreshBridgeStatus()
+        refreshGatewayStatus()
     }
 
     fun refreshChats() {
@@ -325,17 +325,17 @@ class AiAgentController(
         }
     }
 
-    fun refreshBridgeStatus() {
-        update(bridgeHealth=null,bridgeStatusBusy=false,bridgeStatusError=null,bridgeTestSuccess=null,
-            bridgeTestMessage="Eski köprü kaldırılıyor; sohbet Native WebSocket kullanıyor.",
+    fun refreshGatewayStatus() {
+        update(bridgeHealth=null,bridgeStatusBusy=false,bridgeStatusError=null,gatewayTestSuccess=null,
+            gatewayTestMessage="Eski köprü kaldırılıyor; sohbet Native WebSocket kullanıyor.",
             status="Native ZeroClaw WebSocket kullanılacak.")
     }
-    fun testBridgeResponse() {
+    fun testGatewayConnection() {
         val chatId=snapshot.selectedChatId ?: return
-        update(bridgeTestBusy=true,bridgeTestSuccess=null,bridgeTestMessage="WebSocket bağlantısı deneniyor…")
+        update(gatewayTestBusy=true,gatewayTestSuccess=null,gatewayTestMessage="WebSocket bağlantısı deneniyor…")
         ensureGatewayConnected(chatId){ result ->
-            result.onSuccess { update(bridgeTestBusy=false,bridgeTestSuccess=true,bridgeTestMessage="ZeroClaw WebSocket bağlantısı kuruldu.") }
-                .onFailure { error -> update(bridgeTestBusy=false,bridgeTestSuccess=false,bridgeTestMessage=friendlyError(error)) }
+            result.onSuccess { update(gatewayTestBusy=false,gatewayTestSuccess=true,gatewayTestMessage="ZeroClaw WebSocket bağlantısı kuruldu.") }
+                .onFailure { error -> update(gatewayTestBusy=false,gatewayTestSuccess=false,gatewayTestMessage=friendlyError(error)) }
         }
     }
 
@@ -681,9 +681,9 @@ class AiAgentController(
         bridgeHealth: BridgeHealthStatus? = snapshot.bridgeHealth,
         bridgeStatusBusy: Boolean = snapshot.bridgeStatusBusy,
         bridgeStatusError: String? = snapshot.bridgeStatusError,
-        bridgeTestBusy: Boolean = snapshot.bridgeTestBusy,
-        bridgeTestSuccess: Boolean? = snapshot.bridgeTestSuccess,
-        bridgeTestMessage: String? = snapshot.bridgeTestMessage,
+        gatewayTestBusy: Boolean = snapshot.gatewayTestBusy,
+        gatewayTestSuccess: Boolean? = snapshot.gatewayTestSuccess,
+        gatewayTestMessage: String? = snapshot.gatewayTestMessage,
         bridgeLastSuccessAt: String? = snapshot.bridgeLastSuccessAt
     ) {
         snapshot = Snapshot(
@@ -705,9 +705,9 @@ class AiAgentController(
             bridgeHealth = bridgeHealth,
             bridgeStatusBusy = bridgeStatusBusy,
             bridgeStatusError = bridgeStatusError,
-            bridgeTestBusy = bridgeTestBusy,
-            bridgeTestSuccess = bridgeTestSuccess,
-            bridgeTestMessage = bridgeTestMessage,
+            gatewayTestBusy = gatewayTestBusy,
+            gatewayTestSuccess = gatewayTestSuccess,
+            gatewayTestMessage = gatewayTestMessage,
             bridgeLastSuccessAt = bridgeLastSuccessAt
         )
         changed(snapshot)
@@ -786,8 +786,8 @@ class AiAgentController(
         private const val RESPONSE_TIMEOUT_MS = 300_000
         private const val CHATS_KEY = "zeroclaw_chat_metadata"
         private const val LAST_BRIDGE_SUCCESS_KEY = "zeroclaw_bridge_last_success"
-        private const val LAST_BRIDGE_TEST_SUCCESS_KEY = "zeroclaw_bridge_last_test_success"
-        private const val LAST_BRIDGE_TEST_MESSAGE_KEY = "zeroclaw_bridge_last_test_message"
+        private const val LAST_GATEWAY_TEST_SUCCESS_KEY = "zeroclaw_bridge_last_test_success"
+        private const val LAST_GATEWAY_TEST_MESSAGE_KEY = "zeroclaw_bridge_last_test_message"
         private val UUID_PATTERN = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }
 }
