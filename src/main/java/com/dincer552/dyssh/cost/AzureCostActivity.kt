@@ -38,10 +38,10 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-private val CostBg = Color(0xFF080D12)
-private val CostPanel = Color(0xFF121B24)
-private val CostGreen = Color(0xFF38D98A)
-private val CostMuted = Color(0xFF91A1B2)
+private val CostBg = Color(0xFFF5F7F5)
+private val CostPanel = Color.White
+private val CostGreen = Color(0xFF168A5A)
+private val CostMuted = Color(0xFF69756E)
 internal const val DYSSH_AZURE_CLIENT_ID = "821c50df-c62c-430e-8691-10d0f005d2b6"
 
 private data class AzureAccount(
@@ -58,7 +58,7 @@ private data class CostData(val currency: String, val monthlyCosts: List<Monthly
 class AzureCostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = CostGreen, background = CostBg, surface = CostPanel)) { CostScreen() } }
+        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = CostGreen, background = CostBg, surface = CostPanel, onSurface = Color(0xFF20252B))) { CostScreen() } }
     }
 }
 
@@ -167,7 +167,7 @@ private fun CostScreen() {
             TextButton(onClick = { editing = null; showEditor = true }) { Text("+ HESAP") }
         }
         accounts.forEach { a ->
-            Card(colors = CardDefaults.cardColors(containerColor = if (a.id == selectedId) Color(0xFF1B3029) else CostPanel)) {
+            Card(colors = CardDefaults.cardColors(containerColor = if (a.id == selectedId) Color(0xFFE5F4EC) else CostPanel)) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) { Text(a.name, color = Color.White); Text(a.vmName + " • " + a.subscription.take(8), color = CostMuted, fontSize = 10.sp) }
                     TextButton(onClick = { selectedId = a.id; result = null; error = null }) { Text(if (a.id == selectedId) "SEÇİLİ" else "SEÇ") }
@@ -219,7 +219,7 @@ private fun CostScreen() {
                             }
                         }
                         Text(activeMonth?.let { money(it.amount, d.currency) } ?: "—", color = CostGreen, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        Divider(color = Color(0xFF293541))
+                        Divider(color = Color(0xFFE4EAE6))
                         Text("SON 3 AY + BU AY", color = CostMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         d.monthlyCosts.forEach { monthly ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -232,7 +232,7 @@ private fun CostScreen() {
                 }
             }
         }
-        error?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 11.sp) }
+        error?.let { Text(it, color = Color(0xFFB54747), fontSize = 11.sp) }
         Text("Azure aboneliğinde Cost Management Reader rolü gerekli. Microsoft oturum belirteçleri MSAL'in güvenli yerel önbelleğinde yönetilir; uygulamada client secret veya elle saklanan refresh token bulunmaz.", color = CostMuted, fontSize = 10.sp)
         }
     }
