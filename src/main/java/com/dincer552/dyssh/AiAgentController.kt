@@ -560,7 +560,7 @@ class AiAgentController(
         remoteInFlight = true
         activeManager.executeCommand(
             request.command,
-            timeoutMs = 30_000,
+            timeoutMs = if (request.command.endsWith(" restart")) 60_000 else 30_000,
             maxOutputBytes = 262_144
         ) { result ->
             handler.post {
@@ -811,6 +811,6 @@ class AiAgentController(
 
     companion object {
         private const val POLL_INTERVAL_MS = 3_000L
-        private val ACTIVE_STATUSES = setOf("queued", "running", "resuming")
+        private val ACTIVE_STATUSES = setOf("queued", "waiting", "running", "resuming")
     }
 }
