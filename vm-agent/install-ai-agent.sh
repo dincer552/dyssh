@@ -54,6 +54,55 @@ install -m 755 "$AGENT_TMP" "$APP_DIR/agent.py"
 install -m 644 "$STORE_TMP" "$APP_DIR/store.py"
 install -m 644 "$GITHUB_TMP" "$APP_DIR/github_app.py"
 
+echo "[Agent sürümü] Kurulu kod sürümü kaydediliyor..."
+MANIFEST_DIR="/usr/local/share/dyssh-ai"
+MANIFEST="$MANIFEST_DIR/manifest.json"
+install -d -m 755 "$MANIFEST_DIR"
+AGENT_VERSION="$(python3 - "$AGENT_TMP" <<'PY'
+import ast, sys
+tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+for node in tree.body:
+    if isinstance(node, ast.Assign):
+        if any(isinstance(target, ast.Name) and target.id == "AGENT_VERSION" for target in node.targets):
+            print(ast.literal_eval(node.value))
+            break
+else:
+    raise SystemExit("AGENT_VERSION is missing")
+PY
+)"
+AGENT_SHA256="$(sha256sum "$APP_DIR/agent.py" | awk '{print $1}')"
+STORE_SHA256="$(sha256sum "$APP_DIR/store.py" | awk '{print $1}')"
+GITHUB_SHA256="$(sha256sum "$APP_DIR/github_app.py" | awk '{print $1}')"
+python3 - "$MANIFEST" "$AGENT_VERSION" "$REF" "$AGENT_SHA256" "$STORE_SHA256" "$GITHUB_SHA256" <<'PY'
+import json, os, sys, tempfile, time
+from pathlib import Path
+path, version, source_ref, agent_sha, store_sha, github_sha = sys.argv[1:]
+target = Path(path)
+payload = {
+    "agent_version": version,
+    "source_ref": source_ref,
+    "installed_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "files": {
+        "agent.py": agent_sha,
+        "store.py": store_sha,
+        "github_app.py": github_sha,
+    },
+}
+fd, temporary = tempfile.mkstemp(prefix="manifest.", dir=str(target.parent))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2)
+        stream.write("\\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, target)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PY
+
+echo "Agent version: $AGENT_VERSION"
 echo "[2/5] NVIDIA ayarları hazırlanıyor..."
 SOURCE_CONFIG="/etc/ai-developer/agent.env"
 NVIDIA_KEY=""
