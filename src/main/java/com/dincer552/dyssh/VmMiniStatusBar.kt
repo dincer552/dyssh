@@ -24,9 +24,6 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-private val MiniBarBackground = Color(0xFF121B24)
-private val MiniBarGreen = Color(0xFF38D98A)
-private val MiniBarMuted = Color(0xFF91A1B2)
 private data class MiniVmMetrics(val cpu: Int, val memoryUsed: Long, val memoryTotal: Long)
 
 @Composable
