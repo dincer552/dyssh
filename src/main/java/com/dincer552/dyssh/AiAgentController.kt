@@ -80,6 +80,11 @@ data class AgentRuntimeStatus(
     val integrationVersion: String
 )
 
+private fun JSONObject.optLongOrNull(key: String): Long? {
+    if (!has(key) || isNull(key)) return null
+    return optLong(key).takeIf { it >= 0 }
+}
+
 class AiAgentController(
     private val context: Context,
     private val changed: (Snapshot) -> Unit
@@ -96,6 +101,7 @@ class AiAgentController(
         val checkpoints: List<AiTaskCheckpoint> = emptyList(),
         val hasOlderMessages: Boolean = false,
         val olderMessagesCursor: Long? = null,
+        val historyLoading: Boolean = false,
         val agentRuntimeStatus: AgentRuntimeStatus? = null,
         val agentControlBusy: Boolean = false,
         val agentControlMessage: String? = null
@@ -354,7 +360,33 @@ class AiAgentController(
     }
 
     fun loadOlderMessages() {
-        update(hasOlderMessages = false, status = "ZeroClaw sohbet geçmişinin tamamı gösteriliyor.")
+        val chatId = snapshot.selectedChatId ?: return
+        val cursor = snapshot.olderMessagesCursor ?: return
+        if (!snapshot.hasOlderMessages || snapshot.historyLoading) return
+        update(historyLoading = true, status = "Eski mesajlar yükleniyor…")
+        requestCommand(
+            bridgeCommand(chatId, "--history --limit $HISTORY_PAGE_SIZE --before $cursor"),
+            timeoutMs = 30_000
+        ) { result ->
+            result.onSuccess { response ->
+                val older = parseHistory(response.optJSONArray("messages"))
+                val merged = older + snapshot.messages
+                val nextCursor = response.optLongOrNull("next_cursor")
+                    ?.takeIf { response.optBoolean("has_more") }
+                val tasks = buildTasks(merged)
+                update(
+                    messages = merged,
+                    tasks = tasks,
+                    selectedTaskId = snapshot.selectedTaskId ?: tasks.lastOrNull()?.id,
+                    hasOlderMessages = nextCursor != null,
+                    olderMessagesCursor = nextCursor,
+                    historyLoading = false,
+                    status = if (nextCursor != null) "Eski mesajlar yüklendi." else "Geçmişin başına ulaşıldı."
+                )
+            }.onFailure { error ->
+                update(historyLoading = false, status = friendlyError(error))
+            }
+        }
     }
 
     fun cancelTask(taskId: String? = null) {
@@ -375,16 +407,19 @@ class AiAgentController(
 
     fun cancel() = cancelTask()
 
-    private fun loadConversation(chatId: String) {
-        requestCommand(bridgeCommand(chatId, "--history"), timeoutMs = 30_000) { result ->
+    private fun loadConversation(chatId: String, legacyBridge: Boolean = false) {
+        val historyArgs = if (legacyBridge) "--history" else "--history --limit $HISTORY_PAGE_SIZE"
+        requestCommand(bridgeCommand(chatId, historyArgs), timeoutMs = 30_000) { result ->
             result.onSuccess { response ->
                 val messages = parseHistory(response.optJSONArray("messages"))
                 val tasks = buildTasks(messages)
                 val lastAnswer = messages.lastOrNull { it.role == "assistant" }?.content
+                val nextCursor = response.optLongOrNull("next_cursor")
+                    ?.takeIf { response.optBoolean("has_more") }
                 val chats = snapshot.chats.map {
                     if (it.id == chatId) it.copy(
                         lastMessage = lastAnswer,
-                        taskCount = tasks.size,
+                        taskCount = response.optInt("total_messages", messages.size) / 2,
                         activeTaskCount = 0,
                         latestTaskStatus = if (tasks.isNotEmpty()) "completed" else null
                     ) else it
@@ -396,13 +431,27 @@ class AiAgentController(
                     selectedTaskId = tasks.lastOrNull()?.id,
                     taskEvents = emptyList(),
                     checkpoints = emptyList(),
-                    hasOlderMessages = false,
-                    olderMessagesCursor = null,
-                    status = "ZeroClaw sohbeti hazır.",
+                    hasOlderMessages = nextCursor != null,
+                    olderMessagesCursor = nextCursor,
+                    historyLoading = false,
+                    status = if (legacyBridge) "Sohbet hazır · geçmiş sayfalama için VM köprüsünü güncelle." else "ZeroClaw sohbeti hazır.",
                     busy = false
                 )
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
+            }.onFailure { error ->
+                if (!legacyBridge && isHistoryPagingUnsupported(error)) {
+                    loadConversation(chatId, legacyBridge = true)
+                } else {
+                    update(historyLoading = false, status = friendlyError(error), busy = false)
+                }
+            }
         }
+    }
+
+    private fun isHistoryPagingUnsupported(error: Throwable): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("unrecognized arguments", true) ||
+            message.contains("unknown option", true) ||
+            message.contains("unexpected argument", true)
     }
 
     private fun parseHistory(array: JSONArray?): List<AiChatMessage> {
@@ -603,6 +652,7 @@ class AiAgentController(
         checkpoints: List<AiTaskCheckpoint> = snapshot.checkpoints,
         hasOlderMessages: Boolean = snapshot.hasOlderMessages,
         olderMessagesCursor: Long? = snapshot.olderMessagesCursor,
+        historyLoading: Boolean = snapshot.historyLoading,
         agentRuntimeStatus: AgentRuntimeStatus? = snapshot.agentRuntimeStatus,
         agentControlBusy: Boolean = snapshot.agentControlBusy,
         agentControlMessage: String? = snapshot.agentControlMessage
@@ -619,6 +669,7 @@ class AiAgentController(
             checkpoints = checkpoints,
             hasOlderMessages = hasOlderMessages,
             olderMessagesCursor = olderMessagesCursor,
+            historyLoading = historyLoading,
             agentRuntimeStatus = agentRuntimeStatus,
             agentControlBusy = agentControlBusy,
             agentControlMessage = agentControlMessage
@@ -695,6 +746,7 @@ class AiAgentController(
 
     companion object {
         private const val MAX_PROMPT_BYTES = 10_000
+        private const val HISTORY_PAGE_SIZE = 12
         private const val RESPONSE_TIMEOUT_MS = 300_000
         private const val CHATS_KEY = "zeroclaw_chat_metadata"
         private val UUID_PATTERN = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
