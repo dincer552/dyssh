@@ -627,7 +627,7 @@ class AiAgentController(
     }
 
     private fun bridgeStatusCommand(): String =
-        "/usr/bin/python3 \\"\\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\\" --status"
+        "/usr/bin/python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --status"
 
     private fun requestCommand(
         command: String,
