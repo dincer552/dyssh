@@ -855,7 +855,7 @@ private fun AiCommandPanel(
                             .filter { it.status in setOf("running", "resuming") }
                             .sortedBy { it.createdAt }
                         val queuedTasks = snapshot.tasks
-                            .filter { it.status == "queued" }
+                            .filter { it.status in setOf("queued", "waiting") }
                             .sortedBy { it.createdAt }
                         val historyTasks = snapshot.tasks
                             .filterNot { it.status in setOf("running", "resuming", "queued") }
@@ -1046,7 +1046,7 @@ private fun AiCommandPanel(
             onDismissRequest = { showRestartAgentDialog = false },
             title = { Text("ZeroClaw yeniden başlatılsın mı?") },
             text = {
-                Text("Çalışan agent servisi yeniden başlatılacak. Devam eden model çağrıları kesilebilir; görevlerin durumu için işlemden sonra VM kontrolü yapılacak.")
+                Text("ZeroClaw servisi yeniden başlatılacak. Bu sırada devam eden model çağrısı kesilebilir. ZeroClaw'ın kendi arka plan görevlerinden yarım kalanlar 'Lost/Kesildi' olarak işaretlenebilir; otomatik devam garantisi yoktur. Yeniden başlatmadan önce önemli işi tamamladığından emin ol.")
             },
             confirmButton = {
                 TextButton(
@@ -1079,7 +1079,7 @@ private fun AiCommandPanel(
 }
 
 private fun taskBadgeLabel(task: AiTask): String = when (task.status) {
-    "queued" -> "Sırada"
+    "queued", "waiting" -> "Sırada"
     "running" -> "Çalışıyor"
     "resuming" -> "Devam ediyor"
     "completed" -> "Tamamlandı"
@@ -1090,7 +1090,7 @@ private fun taskBadgeLabel(task: AiTask): String = when (task.status) {
 }
 
 private fun taskStatusLabel(task: AiTask): String = when (task.status) {
-    "queued" -> "SIRADA"
+    "queued", "waiting" -> "SIRADA"
     "running" -> "ÇALIŞIYOR · ${task.step}"
     "resuming" -> "DEVAM EDİYOR"
     "completed" -> "TAMAMLANDI"
@@ -1150,7 +1150,7 @@ private fun TaskListRow(
                 "completed" -> Color(0xFF168255)
                 "failed", "lost" -> Color(0xFFB43C3C)
                 "cancelled" -> Color(0xFF626B75)
-                "queued" -> Color(0xFF9A6A1C)
+                "queued", "waiting" -> Color(0xFF9A6A1C)
                 else -> Color(0xFF2366A5)
             },
             fontSize = 8.sp,
