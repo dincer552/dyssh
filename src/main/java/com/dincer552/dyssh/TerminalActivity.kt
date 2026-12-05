@@ -54,6 +54,9 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(5, 8, 11)
         window.navigationBarColor = android.graphics.Color.rgb(5, 8, 11)
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() and
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
