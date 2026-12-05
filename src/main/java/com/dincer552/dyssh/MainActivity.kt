@@ -465,6 +465,7 @@ private fun AiCommandPanel(
  onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRestartAgent:()->Unit
 ) {
  val context=LocalContext.current
+ val wideLayout=context.resources.configuration.screenWidthDp>=840
  val clipboard=LocalClipboardManager.current
  var prompt by remember { mutableStateOf("") }
  var historyQuery by remember { mutableStateOf("") }
@@ -548,7 +549,7 @@ private fun AiCommandPanel(
      }
     }
     LazyColumn(state=messageState,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(vertical=7.dp,horizontal=2.dp)) {
-     if(snapshot.hasOlderMessages)item{TextButton(onClick=onLoadOlder,modifier=Modifier.fillMaxWidth()){Text("Daha eski mesajları yükle",color=AppGreen)}}
+     if(snapshot.hasOlderMessages)item{TextButton(onClick=onLoadOlder,enabled=!snapshot.historyLoading,modifier=Modifier.fillMaxWidth()){if(snapshot.historyLoading)CircularProgressIndicator(Modifier.size(14.dp),strokeWidth=2.dp,color=AppGreen) else Text("Daha eski mesajları yükle",color=AppGreen)}}
      if(snapshot.messages.isEmpty()&&!snapshot.busy)item {
       Column(Modifier.fillMaxWidth().padding(vertical=38.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)) {
        Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(30.dp)){Text("✦",Modifier.padding(horizontal=18.dp,vertical=12.dp),color=AppGreen,fontSize=28.sp)}
