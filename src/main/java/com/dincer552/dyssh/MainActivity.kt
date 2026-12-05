@@ -493,10 +493,10 @@ private fun AiCommandPanel(
   Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
    Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(13.dp)){Text("✦",Modifier.padding(horizontal=12.dp,vertical=8.dp),color=AppGreen,fontSize=20.sp)}
    Column(Modifier.weight(1f)) {
-    Text("DYSSH AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
-    Text(snapshot.agentRuntimeStatus?.let { "ZeroClaw v${it.zeroClawVersion} · ${if(it.zeroClawServiceActive) "Çalışıyor" else it.zeroClawServiceState}" } ?: "ZeroClaw sohbet servisi",color=AppMuted,fontSize=11.sp,maxLines=1)
+    Text("Zero AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
+    Text(snapshot.agentRuntimeStatus?.let { "Köprü ${it.integrationVersion} · ZeroClaw v${it.zeroClawVersion} · ${if(it.zeroClawServiceActive) "Çalışıyor" else it.zeroClawServiceState}" } ?: "ZeroClaw sohbet servisi",color=AppMuted,fontSize=11.sp,maxLines=2)
    }
-   Button(onClick={expanded=true},enabled=profile!=null,shape=RoundedCornerShape(12.dp)){Text("Sohbet")}
+   Button(onClick={expanded=true},enabled=profile!=null,shape=RoundedCornerShape(12.dp)){Text("Tasklar")}
   }
  }
  if(expanded) Dialog(onDismissRequest={expanded=false},properties=DialogProperties(usePlatformDefaultWidth=false)) {
@@ -504,15 +504,15 @@ private fun AiCommandPanel(
    Column(Modifier.fillMaxSize().padding(horizontal=15.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
      Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(12.dp)){Text("✦",Modifier.padding(9.dp),color=AppGreen,fontSize=18.sp)}
-     Column(Modifier.weight(1f).padding(start=9.dp)){Text("DYSSH AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("ZeroClaw ops · NVIDIA",color=AppMuted,fontSize=10.sp)}
+     Column(Modifier.weight(1f).padding(start=9.dp)){Text("Zero AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("ZeroClaw köprüsü ${snapshot.agentRuntimeStatus?.integrationVersion ?: "bilinmiyor"} · ops · NVIDIA",color=AppMuted,fontSize=10.sp)}
      Box {
       TextButton(onClick={menuOpen=true}){Text("⋮",color=Ink,fontSize=22.sp)}
       DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
-       DropdownMenuItem(text={Text("Sohbeti yeniden adlandır")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
+       DropdownMenuItem(text={Text("Task adını değiştir")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
        DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
        DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefresh();menuOpen=false})
-       DropdownMenuItem(text={Text("Sohbeti sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
+       DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
       }
      }
      TextButton(onClick={expanded=false}){Text("Kapat",color=AppGreen)}
@@ -524,15 +524,15 @@ private fun AiCommandPanel(
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=6.dp)) {
       Row(Modifier.fillMaxWidth().clickable { chatListOpen=!chatListOpen },verticalAlignment=Alignment.CenterVertically) {
-       Column(Modifier.weight(1f)){Text(selectedChat?.title?:"Yeni sohbet",color=Ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1);Text("${snapshot.chats.size} sohbet · ${snapshot.messages.size} mesaj",color=AppMuted,fontSize=10.sp)}
-       TextButton(onClick=onCreateChat){Text("+ Yeni",color=AppGreen)}
+       Column(Modifier.weight(1f)){Text(selectedChat?.title?:"Yeni task",color=Ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1);Text("${snapshot.chats.size} task · ${snapshot.messages.size} mesaj",color=AppMuted,fontSize=10.sp)}
+       TextButton(onClick=onCreateChat){Text("+ Task",color=AppGreen)}
        Text(if(chatListOpen)"▴" else "▾",color=AppMuted)
       }
       if(chatListOpen) {
        androidx.compose.material3.HorizontalDivider(color=Line)
        snapshot.chats.take(8).forEach { chat ->
         Row(Modifier.fillMaxWidth().clickable { onSelectChat(chat.id);chatListOpen=false }.padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-         Column(Modifier.weight(1f)){Text(chat.title,color=if(chat.id==snapshot.selectedChatId) AppGreen else Ink,fontSize=12.sp);Text(chat.lastMessage.orEmpty().ifBlank{"Boş sohbet"},color=AppMuted,fontSize=10.sp,maxLines=1)}
+         Column(Modifier.weight(1f)){Text(chat.title,color=if(chat.id==snapshot.selectedChatId) AppGreen else Ink,fontSize=12.sp);Text(chat.lastMessage.orEmpty().ifBlank{"Boş task"},color=AppMuted,fontSize=10.sp,maxLines=1)}
          Text("›",color=AppMuted)
         }
        }
@@ -544,7 +544,7 @@ private fun AiCommandPanel(
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Row(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
       Box(Modifier.size(8.dp).background(if(snapshot.agentRuntimeStatus?.zeroClawServiceActive==true) AppGreen else Color(0xFFE2A646),RoundedCornerShape(50)))
-      Column(Modifier.weight(1f)){Text(snapshot.agentRuntimeStatus?.let{"ZeroClaw v${it.zeroClawVersion} · ${if(it.zeroClawServiceActive)"Aktif" else it.zeroClawServiceState}"}?:"ZeroClaw durumu bekleniyor",color=Ink,fontSize=10.sp,fontWeight=FontWeight.SemiBold,maxLines=1);Text("Yanıtlar VM'deki ops agent ve NVIDIA API'den gelir",color=AppMuted,fontSize=9.sp,maxLines=1)}
+      Column(Modifier.weight(1f)){Text(snapshot.agentRuntimeStatus?.let{"Köprü ${it.integrationVersion} · ZeroClaw v${it.zeroClawVersion} · ${if(it.zeroClawServiceActive)"Aktif" else it.zeroClawServiceState}"}?:"ZeroClaw durumu bekleniyor",color=Ink,fontSize=10.sp,fontWeight=FontWeight.SemiBold,maxLines=1);Text("Yanıtlar VM'deki ops agent ve NVIDIA API'den gelir",color=AppMuted,fontSize=9.sp,maxLines=1)}
       TextButton(onClick=onRefreshAgentStatus,enabled=!snapshot.agentControlBusy){Text("Yenile",fontSize=10.sp)}
       TextButton(onClick={restartOpen=true},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true){Text("⋮",color=Ink,fontSize=17.sp)}
      }
@@ -621,8 +621,8 @@ private fun AiCommandPanel(
    }
   }
  }
- if(renameOpen) AlertDialog(onDismissRequest={renameOpen=false},title={Text("Sohbeti yeniden adlandır")},text={OutlinedTextField(renameText,{renameText=it.take(80)},label={Text("Sohbet adı")},singleLine=true)},confirmButton={TextButton(onClick={if(renameText.isNotBlank())onRenameChat(renameText.trim());renameOpen=false}){Text("Kaydet")}},dismissButton={TextButton(onClick={renameOpen=false}){Text("İptal")}},containerColor=Color.White)
- if(deleteOpen) AlertDialog(onDismissRequest={deleteOpen=false},title={Text("Sohbet silinsin mi?")},text={Text("Sohbet mesajları ve ZeroClaw geçmişi VM'den silinir.")},confirmButton={TextButton(onClick={onDeleteChat;deleteOpen=false}){Text("Sil",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={deleteOpen=false}){Text("Vazgeç")}},containerColor=Color.White)
+ if(renameOpen) AlertDialog(onDismissRequest={renameOpen=false},title={Text("Task adını değiştir")},text={OutlinedTextField(renameText,{renameText=it.take(80)},label={Text("Task adı")},singleLine=true)},confirmButton={TextButton(onClick={if(renameText.isNotBlank())onRenameChat(renameText.trim());renameOpen=false}){Text("Kaydet")}},dismissButton={TextButton(onClick={renameOpen=false}){Text("İptal")}},containerColor=Color.White)
+ if(deleteOpen) AlertDialog(onDismissRequest={deleteOpen=false},title={Text("Task silinsin mi?")},text={Text("Task mesajları ve ZeroClaw geçmişi VM’den silinir.")},confirmButton={TextButton(onClick={onDeleteChat;deleteOpen=false}){Text("Sil",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={deleteOpen=false}){Text("Vazgeç")}},containerColor=Color.White)
  if(restartOpen) AlertDialog(onDismissRequest={restartOpen=false},title={Text("ZeroClaw yeniden başlatılsın mı?")},text={Text("Yeni yanıt üretimi kısa süreliğine durabilir.")},confirmButton={TextButton(onClick={onRestartAgent;restartOpen=false}){Text("Yeniden başlat",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={restartOpen=false}){Text("İptal")}},containerColor=Color.White)
 }
 
@@ -642,12 +642,12 @@ private fun ConversationSidebar(
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Sohbetler", Modifier.weight(1f), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Tasklar", Modifier.weight(1f), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 TextButton(onClick = onCreateChat) { Text("+ Yeni", color = AppGreen) }
             }
             androidx.compose.material3.HorizontalDivider(color = Line)
             if (chats.isEmpty()) {
-                Text("Henüz sohbet yok.", color = AppMuted, fontSize = 12.sp)
+                Text("Henüz task yok.", color = AppMuted, fontSize = 12.sp)
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(chats, key = { it.id }) { chat ->
@@ -660,7 +660,7 @@ private fun ConversationSidebar(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(chat.title, color = if (selected) AppGreen else Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(chat.lastMessage.orEmpty().ifBlank { "Boş sohbet" }, color = AppMuted, fontSize = 10.sp, maxLines = 2)
+                            Text(chat.lastMessage.orEmpty().ifBlank { "Boş task" }, color = AppMuted, fontSize = 10.sp, maxLines = 2)
                         }
                     }
                 }

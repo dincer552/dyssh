@@ -152,14 +152,14 @@ class AiAgentController(
         }
         val selectedId = chats.firstOrNull { it.id == snapshot.selectedChatId }?.id ?: chats.first().id
         setSelectedChat(selectedId)
-        update(chats = chats, selectedChatId = selectedId, status = "ZeroClaw sohbetleri yükleniyor…")
+        update(chats = chats, selectedChatId = selectedId, status = "Tasklar yükleniyor…")
         loadConversation(selectedId)
     }
 
     fun createChat() {
         val chat = AiConversation(
             id = UUID.randomUUID().toString(),
-            title = "Yeni sohbet",
+            title = "Yeni task",
             lastMessage = null,
             taskCount = 0,
             activeTaskCount = 0
@@ -178,17 +178,17 @@ class AiAgentController(
             hasOlderMessages = false,
             olderMessagesCursor = null,
             historyLoading = false,
-            status = "Yeni ZeroClaw sohbeti hazır.",
+            status = "Yeni ZeroClaw task hazır.",
             busy = false
         )
     }
 
     fun renameChat(title: String) {
         val chatId = snapshot.selectedChatId ?: return
-        val cleaned = title.trim().take(80).ifBlank { "Sohbet" }
+        val cleaned = title.trim().take(80).ifBlank { "Task" }
         val chats = snapshot.chats.map { if (it.id == chatId) it.copy(title = cleaned) else it }
         writeChats(chats)
-        update(chats = chats, status = "Sohbet adı güncellendi.")
+        update(chats = chats, status = "Task adı güncellendi.")
     }
 
     fun deleteChat() {
@@ -208,7 +208,7 @@ class AiAgentController(
                     selectedTaskId = null,
                     taskEvents = emptyList(),
                     checkpoints = emptyList(),
-                    status = "Sohbet ZeroClaw geçmişinden silindi.",
+                    status = "Task ZeroClaw geçmişinden silindi.",
                     busy = false
                 )
                 refreshChats()
@@ -229,7 +229,7 @@ class AiAgentController(
             checkpoints = emptyList(),
             hasOlderMessages = false,
             olderMessagesCursor = null,
-            status = "ZeroClaw sohbeti yükleniyor…",
+            status = "ZeroClaw taskı yükleniyor…",
             busy = false
         )
         loadConversation(chatId)
@@ -245,7 +245,7 @@ class AiAgentController(
         val chatId = snapshot.selectedChatId
         if (chatId == null) {
             createChat()
-            update(status = "Sohbet oluşturuldu. Mesajı tekrar gönder.", busy = false)
+            update(status = "Task oluşturuldu. Mesajı tekrar gönder.", busy = false)
             return
         }
         profile = server
@@ -399,7 +399,7 @@ class AiAgentController(
     }
 
     fun deleteTask(taskId: String) {
-        update(status = "Sohbet geçmişi ZeroClaw sohbeti sil seçeneğiyle silinir.")
+        update(status = "Geçmiş, Task sil seçeneğiyle silinir.")
     }
 
     fun selectTask(taskId: String) {
@@ -435,7 +435,7 @@ class AiAgentController(
                     hasOlderMessages = nextCursor != null,
                     olderMessagesCursor = nextCursor,
                     historyLoading = false,
-                    status = if (legacyBridge) "Sohbet hazır · geçmiş sayfalama için VM köprüsünü güncelle." else "ZeroClaw sohbeti hazır.",
+                    status = if (legacyBridge) "Task hazır · geçmiş sayfalama için VM köprüsünü güncelle." else "ZeroClaw task hazır.",
                     busy = false
                 )
             }.onFailure { error ->
@@ -517,7 +517,7 @@ class AiAgentController(
                 val id = item.optString("id").takeIf { it.matches(UUID_PATTERN) } ?: return@mapNotNull null
                 AiConversation(
                     id = id,
-                    title = item.optString("title", "Sohbet").take(80),
+                    title = item.optString("title", "Task").take(80),
                     lastMessage = null,
                     taskCount = 0,
                     activeTaskCount = 0
