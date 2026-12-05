@@ -309,7 +309,7 @@ private fun MainScreen(
                 onCreateChat = { aiController.createChat() },
                 onSelectChat = { aiController.selectChat(it) },
                 onRenameChat = { aiController.renameChat(it) },
-                onDeleteChat = { aiController.deleteChat() },
+                onDeleteChat = { aiController.deleteChat(it) },
                 onRefresh = { aiController.refreshChats() },
                 onLoadOlder = { aiController.loadOlderMessages() },
                 onSelectTask = { aiController.selectTask(it) },
@@ -464,7 +464,7 @@ private fun MainScreen(
 private fun AiCommandPanel(
  profile:SshServerProfile?, snapshot:AiAgentController.Snapshot, answerFontSize:Float, onAnswerFontSizeChange:(Float)->Unit,
  onSend:(SshServerProfile?,String)->Unit, onCreateChat:()->Unit, onSelectChat:(String)->Unit, onRenameChat:(String)->Unit,
- onDeleteChat:()->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit, onSelectTask:(String)->Unit,
+ onDeleteChat:(String)->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit, onSelectTask:(String)->Unit,
  onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshGatewayStatus:()->Unit, onTestGatewayConnection:()->Unit, onRestartAgent:()->Unit
 ) {
  val context=LocalContext.current
@@ -477,7 +477,7 @@ private fun AiCommandPanel(
  var historyOpen by remember { mutableStateOf(false) }
  var menuOpen by remember { mutableStateOf(false) }
  var renameOpen by remember { mutableStateOf(false) }
- var deleteOpen by remember { mutableStateOf(false) }
+ var deleteCandidate by remember { mutableStateOf<AiConversation?>(null) }
  var restartOpen by remember { mutableStateOf(false) }
  var renameText by remember(snapshot.selectedChatId) { mutableStateOf(snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }?.title.orEmpty()) }
  val selectedChat=snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }
@@ -514,13 +514,13 @@ private fun AiCommandPanel(
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
        DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
        DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshGatewayStatus();onRefresh();menuOpen=false})
-       DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
+       DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteCandidate=selectedChat;menuOpen=false})
       }
      }
      TextButton(onClick={expanded=false}){Text("Kapat",color=AppGreen)}
     }
     Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-     if(wideLayout) ConversationSidebar(snapshot.chats,snapshot.selectedChatId,onSelectChat,onCreateChat,Modifier.width(250.dp).fillMaxHeight())
+     if(wideLayout) ConversationSidebar(snapshot.chats,snapshot.selectedChatId,onSelectChat,onCreateChat,onDeleteChat,Modifier.width(250.dp).fillMaxHeight())
      Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
      if(!wideLayout) {
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
@@ -532,9 +532,15 @@ private fun AiCommandPanel(
       }
       if(chatListOpen) {
        androidx.compose.material3.HorizontalDivider(color=Line)
-       snapshot.chats.take(8).forEach { chat ->
-        Row(Modifier.fillMaxWidth().clickable { onSelectChat(chat.id);chatListOpen=false }.padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-         Column(Modifier.weight(1f)){Text(chat.title,color=if(chat.id==snapshot.selectedChatId) AppGreen else Ink,fontSize=12.sp);Text(chat.lastMessage.orEmpty().ifBlank{"Boş task"},color=AppMuted,fontSize=10.sp,maxLines=1)}
+       snapshot.chats.forEach { chat ->
+        Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+         Column(Modifier.weight(1f).clickable { onSelectChat(chat.id);chatListOpen=false }.padding(vertical=7.dp)) {
+          Text(chat.title,color=if(chat.id==snapshot.selectedChatId) AppGreen else Ink,fontSize=12.sp,maxLines=1)
+          Text(chat.lastMessage.orEmpty().ifBlank{"Henüz mesaj yok"},color=AppMuted,fontSize=10.sp,maxLines=2)
+         }
+         TextButton(onClick={deleteCandidate=chat},contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=7.dp,vertical=2.dp)) {
+          Text("Sil",color=Color(0xFFB54747),fontSize=10.sp)
+         }
          Text("›",color=AppMuted)
         }
        }
@@ -634,7 +640,16 @@ private fun AiCommandPanel(
   }
  }
  if(renameOpen) AlertDialog(onDismissRequest={renameOpen=false},title={Text("Task adını değiştir")},text={OutlinedTextField(renameText,{renameText=it.take(80)},label={Text("Task adı")},singleLine=true)},confirmButton={TextButton(onClick={if(renameText.isNotBlank())onRenameChat(renameText.trim());renameOpen=false}){Text("Kaydet")}},dismissButton={TextButton(onClick={renameOpen=false}){Text("İptal")}},containerColor=Color.White)
- if(deleteOpen) AlertDialog(onDismissRequest={deleteOpen=false},title={Text("Task silinsin mi?")},text={Text("Task mesajları ve ZeroClaw geçmişi VM’den silinir.")},confirmButton={TextButton(onClick={onDeleteChat;deleteOpen=false}){Text("Sil",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={deleteOpen=false}){Text("Vazgeç")}},containerColor=Color.White)
+ deleteCandidate?.let { candidate ->
+  AlertDialog(
+   onDismissRequest={deleteCandidate=null},
+   title={Text("Task silinsin mi?")},
+   text={Text("\"${candidate.title}\" taskı ve ZeroClaw VM üzerindeki tüm oturum geçmişi kalıcı olarak silinecek.")},
+   confirmButton={TextButton(onClick={onDeleteChat(candidate.id);deleteCandidate=null}){Text("VM'den sil",color=Color(0xFFB54747))}},
+   dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Vazgeç")}},
+   containerColor=Color.White
+  )
+ }
  if(restartOpen) AlertDialog(onDismissRequest={restartOpen=false},title={Text("ZeroClaw yeniden başlatılsın mı?")},text={Text("Yeni yanıt üretimi kısa süreliğine durabilir.")},confirmButton={TextButton(onClick={onRestartAgent;restartOpen=false}){Text("Yeniden başlat",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={restartOpen=false}){Text("İptal")}},containerColor=Color.White)
 }
 
@@ -644,6 +659,7 @@ private fun ConversationSidebar(
     selectedChatId: String?,
     onSelectChat: (String) -> Unit,
     onCreateChat: () -> Unit,
+    onDeleteChat: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -664,15 +680,24 @@ private fun ConversationSidebar(
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(chats, key = { it.id }) { chat ->
                         val selected = chat.id == selectedChatId
-                        Column(
+                        Row(
                             Modifier.fillMaxWidth()
-                                .clickable { onSelectChat(chat.id) }
                                 .background(if (selected) Color(0xFFE5F4EC) else Color.Transparent, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(chat.title, color = if (selected) AppGreen else Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(chat.lastMessage.orEmpty().ifBlank { "Boş task" }, color = AppMuted, fontSize = 10.sp, maxLines = 2)
+                            Column(
+                                Modifier.weight(1f).clickable { onSelectChat(chat.id) }
+                                    .padding(horizontal = 3.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(chat.title, color = if (selected) AppGreen else Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(chat.lastMessage.orEmpty().ifBlank { "Henüz mesaj yok" }, color = AppMuted, fontSize = 10.sp, maxLines = 2)
+                            }
+                            TextButton(onClick = { onDeleteChat(chat.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+                                Text("Sil", color = Color(0xFFB54747), fontSize = 10.sp)
+                            }
                         }
                     }
                 }
