@@ -101,6 +101,28 @@ class AgentSafetyTests(unittest.TestCase):
         agent.check_command("sudo systemctl status nginx")
         agent.check_command("df -h && free -h")
 
+    def test_scheduler_runs_fifo_tasks_bounded_by_distinct_conversations(self):
+        pending = [
+            {"id": "a1", "conversation_id": "chat-a"},
+            {"id": "a2", "conversation_id": "chat-a"},
+            {"id": "b1", "conversation_id": "chat-b"},
+            {"id": "c1", "conversation_id": "chat-c"},
+        ]
+        selected = agent.select_runnable_tasks(pending, set(), 2)
+        self.assertEqual([item["id"] for item in selected], ["a1", "b1"])
+
+        next_selected = agent.select_runnable_tasks(pending[1:], {"chat-a", "chat-b"}, 2)
+        self.assertEqual([item["id"] for item in next_selected], ["c1"])
+
+    def test_shell_commands_are_serialized_with_a_bounded_wait(self):
+        agent.COMMAND_LOCK.acquire()
+        try:
+            with patch.object(agent, "COMMAND_QUEUE_TIMEOUT", 0.01):
+                with self.assertRaisesRegex(TimeoutError, "Başka bir VM komutu çalışıyor"):
+                    agent.execute_tool("run_command", {"command": "echo test"}, "task-1")
+        finally:
+            agent.COMMAND_LOCK.release()
+
     def test_persistent_job_queue_and_events(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
