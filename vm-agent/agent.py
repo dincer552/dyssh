@@ -26,6 +26,8 @@ JOBS = ROOT / "jobs"
 EVENTS = ROOT / "events"
 CONFIG = Path(os.environ.get("DYSSH_AI_CONFIG", "/etc/dyssh-ai/agent.env"))
 MAX_COMMAND_SECONDS = max(1, int(os.environ.get("DYSSH_AI_COMMAND_TIMEOUT", "240")))
+MAX_CONCURRENT_TASKS = max(1, min(2, int(os.environ.get("DYSSH_AI_MAX_CONCURRENT_TASKS", "2"))))
+COMMAND_QUEUE_TIMEOUT = max(1, min(120, int(os.environ.get("DYSSH_AI_COMMAND_QUEUE_TIMEOUT", "30"))))
 MAX_OUTPUT = 18000
 MAX_TOOL_OUTPUT_TO_MODEL = 6000
 MAX_TASK_CHARS = 12000
@@ -37,8 +39,9 @@ MAX_IDENTICAL_READS = 5
 MODEL_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 AGENT_VERSION = "1.0.0"
 STOP = threading.Event()
-ACTIVE = None
+ACTIVE: set[str] = set()
 LOCK = threading.Lock()
+COMMAND_LOCK = threading.Lock()
 
 SYSTEM_PROMPT = """You are DYSSH AI, an autonomous Linux VM administrator and software engineer.
 You operate on the user's own Azure VM and checked-out projects. The user authorizes autonomous
@@ -453,7 +456,7 @@ def serialize_github_result(result: dict) -> str:
     return serialized
 
 
-def execute_tool(name: str, args: dict, job_id: str, job: dict | None = None) -> str:
+def _execute_tool_unlocked(name: str, args: dict, job_id: str, job: dict | None = None) -> str:
     if name == "report_progress":
         current = job if job is not None else read_job(job_id)
         stage = args.get("stage")
@@ -806,6 +809,40 @@ def mark_cancelled(job: dict, message: str, reason: str) -> None:
     event(job["id"], message, "status")
 
 
+def execute_tool(name: str, args: dict, job_id: str, job: dict | None = None) -> str:
+    if name != "run_command":
+        return _execute_tool_unlocked(name, args, job_id, job)
+    if not COMMAND_LOCK.acquire(timeout=COMMAND_QUEUE_TIMEOUT):
+        raise TimeoutError(
+            "Başka bir VM komutu çalışıyor. Kaynakları korumak için komut kuyruğunda bekleme sınırı aşıldı."
+        )
+    try:
+        return _execute_tool_unlocked(name, args, job_id, job)
+    finally:
+        COMMAND_LOCK.release()
+
+
+def select_runnable_tasks(
+    pending: list[dict],
+    active_conversations: set[str],
+    limit: int,
+) -> list[dict]:
+    """Select FIFO tasks while keeping one active task per conversation."""
+    if limit <= 0:
+        return []
+    selected: list[dict] = []
+    occupied = set(active_conversations)
+    for job in pending:
+        conversation_id = str(job.get("conversation_id") or "")
+        if conversation_id in occupied:
+            continue
+        selected.append(job)
+        occupied.add(conversation_id)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
 def run_agent(job: dict) -> None:
     job_id = job["id"]
     cfg = load_config()
@@ -1027,8 +1064,33 @@ def run_agent(job: dict) -> None:
 
 
 
+def _run_scheduled_task(job: dict) -> None:
+    job_id = job["id"]
+    with LOCK:
+        ACTIVE.add(job_id)
+    try:
+        run_agent(job)
+    except Exception as exc:
+        try:
+            current = read_job(job_id)
+            current["status"] = "failed"
+            current["phase"] = "blocked"
+            current["progress"] = "Görev beklenmeyen bir hatayla durdu."
+            current["reply"] = redact(str(exc))
+            current["finished_at"] = now()
+            update_job(current, checkpoint=True, reason="worker_error")
+            persistence.add_message(
+                current["conversation_id"], "assistant", current["reply"], task_id=job_id
+            )
+            event(job_id, f"Görev başarısız: {exc}", "error")
+        except FileNotFoundError:
+            pass
+    finally:
+        with LOCK:
+            ACTIVE.discard(job_id)
+
+
 def worker() -> None:
-    global ACTIVE
     JOBS.mkdir(parents=True, exist_ok=True)
     EVENTS.mkdir(parents=True, exist_ok=True)
     persistence.initialize()
@@ -1038,34 +1100,36 @@ def worker() -> None:
     recovered = persistence.recover_interrupted_tasks()
     if recovered:
         print(f"Recovered {len(recovered)} interrupted DYSSH tasks.", flush=True)
+
+    # Threads are daemonized deliberately: systemd can stop the parent promptly.
+    # Unfinished jobs are recovered from SQLite checkpoints on the next startup.
+    active_threads: dict[str, threading.Thread] = {}
     while not STOP.is_set():
-        pending = persistence.queued_tasks()
-        if pending:
-            job = pending[0]
-            with LOCK:
-                ACTIVE = job["id"]
-            try:
-                run_agent(job)
-            except Exception as exc:
-                try:
-                    job = read_job(job["id"])
-                    job["status"] = "failed"
-                    job["phase"] = "blocked"
-                    job["progress"] = "Görev beklenmeyen bir hatayla durdu."
-                    job["reply"] = redact(str(exc))
-                    job["finished_at"] = now()
-                    update_job(job, checkpoint=True, reason="worker_error")
-                    persistence.add_message(
-                        job["conversation_id"], "assistant", job["reply"], task_id=job["id"]
-                    )
-                    event(job["id"], f"Görev başarısız: {exc}", "error")
-                except FileNotFoundError:
-                    pass
-            finally:
-                with LOCK:
-                    ACTIVE = None
-        else:
-            STOP.wait(1.0)
+        for task_id, thread in list(active_threads.items()):
+            if not thread.is_alive():
+                active_threads.pop(task_id, None)
+
+        active_conversations = {
+            str(job.get("conversation_id") or "")
+            for job_id in active_threads
+            for job in [persistence.get_task(job_id)]
+        }
+        capacity = MAX_CONCURRENT_TASKS - len(active_threads)
+        if capacity > 0:
+            pending = persistence.queued_tasks()
+            selected = select_runnable_tasks(pending, active_conversations, capacity)
+            for job in selected:
+                task_id = job["id"]
+                thread = threading.Thread(
+                    target=_run_scheduled_task,
+                    args=(job,),
+                    name=f"dyssh-task-{task_id[:8]}",
+                    daemon=True,
+                )
+                active_threads[task_id] = thread
+                thread.start()
+
+        STOP.wait(0.25 if active_threads else 1.0)
 
 def submit(
     prompt: str,
