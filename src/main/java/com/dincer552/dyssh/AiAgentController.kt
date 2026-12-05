@@ -62,6 +62,7 @@ data class AiTaskCheckpoint(
 data class AgentRuntimeStatus(
     val dysshAgentVersion: String,
     val dysshAgentSourceRef: String,
+    val dysshAgentSourceCommit: String,
     val dysshAgentFingerprint: String,
     val dysshAgentServiceState: String,
     val dysshAgentServiceActive: Boolean,
@@ -610,6 +611,7 @@ class AiAgentController(
         AgentRuntimeStatus(
             dysshAgentVersion = response.optString("dyssh_agent_version", "Bilinmiyor"),
             dysshAgentSourceRef = response.optString("dyssh_agent_source_ref", "unknown"),
+            dysshAgentSourceCommit = response.optString("dyssh_agent_source_commit", "unknown"),
             dysshAgentFingerprint = response.optString("dyssh_agent_fingerprint", ""),
             dysshAgentServiceState = response.optString("dyssh_agent_service_state", "unknown"),
             dysshAgentServiceActive = response.optBoolean("dyssh_agent_service_active"),
