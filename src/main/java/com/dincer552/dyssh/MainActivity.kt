@@ -478,6 +478,10 @@ private fun AiCommandPanel(
  val selectedChat=snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }
  val latestAnswer=snapshot.messages.lastOrNull { it.role=="assistant" }?.content
  val allText=snapshot.messages.joinToString("\n\n") { "${if(it.role=="user") "SEN" else "ZEROCLAW"}:\n${it.content}" }
+ val messageState=androidx.compose.foundation.lazy.rememberLazyListState()
+ LaunchedEffect(snapshot.messages.size,snapshot.busy) {
+  if(snapshot.messages.isNotEmpty()) messageState.animateScrollToItem(snapshot.messages.lastIndex)
+ }
  val speech=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
   if(result.resultCode==Activity.RESULT_OK) result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { spoken -> if(spoken.isNotBlank()) prompt=listOf(prompt,spoken).filter { it.isNotBlank() }.joinToString(" ") }
  }
@@ -535,7 +539,7 @@ private fun AiCommandPanel(
       TextButton(onClick={restartOpen=true},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true){Text("⋮",color=Ink,fontSize=17.sp)}
      }
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(vertical=7.dp,horizontal=2.dp)) {
+    LazyColumn(state=messageState,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(vertical=7.dp,horizontal=2.dp)) {
      if(snapshot.hasOlderMessages)item{TextButton(onClick=onLoadOlder,modifier=Modifier.fillMaxWidth()){Text("Daha eski mesajları yükle",color=AppGreen)}}
      if(snapshot.messages.isEmpty()&&!snapshot.busy)item {
       Column(Modifier.fillMaxWidth().padding(vertical=38.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -576,6 +580,10 @@ private fun AiCommandPanel(
           Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(8.dp)){Text("${snapshot.tasks.size-i}",Modifier.padding(horizontal=7.dp,vertical=4.dp),color=AppGreen,fontSize=9.sp,fontWeight=FontWeight.Bold)}
           Text(task.prompt,Modifier.weight(1f),color=Ink,fontSize=10.sp,maxLines=2)
           Text(taskBadgeLabel(task),color=if(task.status=="completed")AppGreen else Color(0xFF936A25),fontSize=9.sp)
+         }
+         if(task.id==snapshot.selectedTaskId) {
+          Text("Durum: ${task.progress.ifBlank{taskBadgeLabel(task)}}",Modifier.padding(start=30.dp),color=AppMuted,fontSize=9.sp)
+          if(task.reply.isNotBlank()) Text(task.reply,Modifier.padding(start=30.dp),color=Ink,fontSize=10.sp,maxLines=3)
          }
         }
        }
