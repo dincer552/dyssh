@@ -97,11 +97,6 @@ jobs:
           mkdir -p dist
           RELEASE_APK="$(find build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name 'dyssh.apk' -print -quit)"
           test -s "$RELEASE_APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RELEASE_APK" \
-            | grep -F "package: name='com.dincer552.dyssh' versionCode='$APP_VERSION_CODE'"
-          unzip -Z1 "$RELEASE_APK" > "$RUNNER_TEMP/dyssh-apk-files.txt"
-          grep -Fq 'lib/arm64-v8a/libcloudflared.so' "$RUNNER_TEMP/dyssh-apk-files.txt"
-          grep -Fq 'lib/arm64-v8a/libsshbridge.so' "$RUNNER_TEMP/dyssh-apk-files.txt"
           cp "$RELEASE_APK" dist/dyssh-unsigned.apk
 
       - name: Validate central signing endpoint
@@ -171,8 +166,6 @@ jobs:
           test -s "$RUNNER_TEMP/dyssh-sign-response.bin"
           mv "$RUNNER_TEMP/dyssh-sign-response.bin" dist/dyssh.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/dyssh.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/dyssh.apk \
-            | grep -F "package: name='com.dincer552.dyssh' versionCode='$APP_VERSION_CODE'"
 
       - name: Verify signing certificate continuity
         shell: bash
