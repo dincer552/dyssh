@@ -172,6 +172,7 @@ class AiAgentController(
         val selectedId = chats.firstOrNull { it.id == snapshot.selectedChatId }?.id ?: chats.first().id
         setSelectedChat(selectedId)
         update(chats = chats, selectedChatId = selectedId, status = "Tasklar yükleniyor…")
+        refreshChatPreviews(chats)
         loadConversation(selectedId)
     }
 
@@ -216,26 +217,63 @@ class AiAgentController(
     }
 
     fun deleteChat() {
-        val chatId = snapshot.selectedChatId ?: return
-        update(status = "ZeroClaw sohbeti siliniyor…", busy = true)
+        snapshot.selectedChatId?.let { deleteChat(it) }
+    }
+
+    fun deleteChat(chatId: String) {
+        if (snapshot.chats.none { it.id == chatId }) return
+        val deletingSelected = chatId == snapshot.selectedChatId
+        update(status = "Task ZeroClaw VM geçmişinden siliniyor…", busy = true)
         ensureGatewayToken { result ->
             result.onSuccess { token ->
+                if (deletingSelected) {
+                    gatewayClient?.close()
+                    gatewaySocketConnected = false
+                    gatewayConnecting = false
+                    gatewaySessionId = null
+                    gatewayConnectCallbacks.clear()
+                }
                 gatewayClient?.deleteSession(chatId, token) { deleted ->
                     handler.post {
                         deleted.onSuccess {
                             val remaining = snapshot.chats.filterNot { it.id == chatId }
                             writeChats(remaining)
-                            prefs.edit().remove("selected_chat_id").apply()
-                            gatewayClient?.close()
-                            gatewaySessionId = null
-                            update(chats=remaining, selectedChatId=null, messages=emptyList(), tasks=emptyList(),
-                                selectedTaskId=null, taskEvents=emptyList(), checkpoints=emptyList(),
-                                status="Sohbet ZeroClaw geçmişinden silindi.", busy=false)
-                            refreshChats()
-                        }.onFailure { error -> update(status=friendlyError(error), busy=false) }
+                            if (deletingSelected) {
+                                prefs.edit().remove("selected_chat_id").apply()
+                                update(
+                                    chats = remaining,
+                                    selectedChatId = null,
+                                    messages = emptyList(),
+                                    tasks = emptyList(),
+                                    selectedTaskId = null,
+                                    taskEvents = emptyList(),
+                                    checkpoints = emptyList(),
+                                    hasOlderMessages = false,
+                                    olderMessagesCursor = null,
+                                    historyLoading = false,
+                                    status = "Task hem DYSSH listesinden hem ZeroClaw VM'den silindi.",
+                                    busy = false
+                                )
+                                if (remaining.isNotEmpty()) {
+                                    selectChat(remaining.first().id)
+                                } else {
+                                    createChat()
+                                }
+                            } else {
+                                update(
+                                    chats = remaining,
+                                    status = "Task hem DYSSH listesinden hem ZeroClaw VM'den silindi.",
+                                    busy = false
+                                )
+                            }
+                        }.onFailure { error ->
+                            update(status = friendlyError(error), busy = false)
+                        }
                     }
                 }
-            }.onFailure { error -> update(status=friendlyError(error), busy=false) }
+            }.onFailure { error ->
+                update(status = friendlyError(error), busy = false)
+            }
         }
     }
 
@@ -368,6 +406,34 @@ class AiAgentController(
 
     fun cancel() = cancelTask()
 
+    private fun refreshChatPreviews(chats: List<AiConversation>) {
+        if (chats.isEmpty()) return
+        ensureGatewayToken { tokenResult ->
+            tokenResult.onSuccess { token ->
+                chats.forEach { chat ->
+                    gatewayClient?.getMessages(chat.id, token) { response ->
+                        handler.post {
+                            response.onSuccess { json ->
+                                val messages = parseHistory(json.optJSONArray("messages"))
+                                val firstPrompt = messages.firstOrNull { it.role == "user" }?.content.orEmpty()
+                                val preview = messages.lastOrNull { it.content.isNotBlank() }?.content.orEmpty()
+                                val updated = snapshot.chats.map { current ->
+                                    if (current.id == chat.id) current.copy(
+                                        title = if (current.title == "Yeni task" && firstPrompt.isNotBlank()) firstPrompt.take(48) else current.title,
+                                        lastMessage = preview.ifBlank { firstPrompt },
+                                        taskCount = messages.count { it.role == "user" }
+                                    ) else current
+                                }
+                                writeChats(updated)
+                                update(chats = updated)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun loadConversation(chatId: String) {
         gatewayClient?.close();gatewaySocketConnected=false;gatewayConnecting=false;gatewaySessionId=null;gatewayConnectCallbacks.clear()
         update(historyLoading=true,status="ZeroClaw sohbet geçmişi yükleniyor…")
@@ -375,9 +441,21 @@ class AiAgentController(
             result.onSuccess { token ->
                 gatewayClient?.getMessages(chatId,token){ response ->
                     handler.post { response.onSuccess { json ->
-                        val messages=parseHistory(json.optJSONArray("messages"));val tasks=buildTasks(messages)
-                        val lastAnswer=messages.lastOrNull{it.role=="assistant"}?.content
-                        val chats=snapshot.chats.map{if(it.id==chatId)it.copy(lastMessage=lastAnswer,taskCount=messages.size/2,activeTaskCount=0,latestTaskStatus=if(tasks.isNotEmpty())"completed" else null)else it}
+                        val messages = parseHistory(json.optJSONArray("messages"))
+                        val tasks = buildTasks(messages)
+                        val firstPrompt = messages.firstOrNull { it.role == "user" }?.content.orEmpty()
+                        val preview = messages.lastOrNull { it.content.isNotBlank() }?.content
+                            ?: firstPrompt
+                        val chats = snapshot.chats.map {
+                            if (it.id == chatId) it.copy(
+                                title = if (it.title == "Yeni task" && firstPrompt.isNotBlank()) firstPrompt.take(48) else it.title,
+                                lastMessage = preview,
+                                taskCount = messages.count { message -> message.role == "user" },
+                                activeTaskCount = 0,
+                                latestTaskStatus = if (tasks.isNotEmpty()) "completed" else null
+                            ) else it
+                        }
+                        writeChats(chats)
                         update(chats=chats,messages=messages,tasks=tasks,selectedTaskId=tasks.lastOrNull()?.id,
                             taskEvents=emptyList(),checkpoints=emptyList(),hasOlderMessages=false,olderMessagesCursor=null,
                             historyLoading=false,status="ZeroClaw task hazır · Native WebSocket",busy=false)
@@ -524,8 +602,8 @@ class AiAgentController(
                 AiConversation(
                     id = id,
                     title = item.optString("title", "Task").take(80),
-                    lastMessage = null,
-                    taskCount = 0,
+                    lastMessage = item.optString("last_message").takeIf { it.isNotBlank() },
+                    taskCount = item.optInt("task_count", 0),
                     activeTaskCount = 0
                 )
             }
@@ -535,7 +613,11 @@ class AiAgentController(
     private fun writeChats(chats: List<AiConversation>) {
         val items = JSONArray()
         chats.forEach { chat ->
-            items.put(JSONObject().put("id", chat.id).put("title", chat.title))
+            items.put(JSONObject()
+                .put("id", chat.id)
+                .put("title", chat.title)
+                .put("last_message", chat.lastMessage.orEmpty())
+                .put("task_count", chat.taskCount))
         }
         prefs.edit().putString(CHATS_KEY, items.toString()).apply()
     }
