@@ -516,12 +516,10 @@ private fun AiCommandPanel(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("DYSSH AI", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                val runningCount = snapshot.tasks.count { it.status in setOf("running", "resuming") }
-                val queuedCount = snapshot.tasks.count { it.status in setOf("queued", "waiting") }
                 Text(
                     snapshot.agentRuntimeStatus?.let {
                         "ZeroClaw v${it.zeroClawVersion} · ${if (it.zeroClawServiceActive) "Çalışıyor" else it.zeroClawServiceState}"
-                    } ?: snapshot.agentControlMessage ?: "Agent sürümü yükleniyor…",
+                    } ?: snapshot.agentControlMessage ?: "ZeroClaw sürümü yükleniyor…",
                     color = if (snapshot.agentRuntimeStatus?.zeroClawServiceActive == true) AppGreen else AppMuted,
                     fontSize = 10.sp,
                     maxLines = 1
