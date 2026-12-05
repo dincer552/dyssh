@@ -26,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,11 +47,12 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.Locale
 
-private val VmBackground = Color(0xFF080D12)
-private val VmPanel = Color(0xFF121B24)
-private val VmGreen = Color(0xFF38D98A)
-private val VmMuted = Color(0xFF91A1B2)
-private val VmRed = Color(0xFFFF8A80)
+private val VmBackground = Color(0xFFF5F7F5)
+private val VmPanel = Color.White
+private val VmGreen = Color(0xFF168A5A)
+private val VmMuted = Color(0xFF69756E)
+private val VmRed = Color(0xFFB54747)
+private val VmInk = Color(0xFF20252B)
 
 private data class VmMetrics(
     val hostname: String,
@@ -94,12 +95,12 @@ class VmStatusActivity : ComponentActivity(), SshConnectionManager.SshCallback {
 
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(
+                colorScheme = lightColorScheme(
                     primary = VmGreen,
                     onPrimary = Color(0xFF06130C),
                     background = VmBackground,
                     surface = VmPanel,
-                    onSurface = Color.White
+                    onSurface = VmInk
                 )
             ) {
                 VmDashboard(
@@ -345,12 +346,12 @@ private fun VmDashboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("VM DURUMU", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("VM DURUMU", color = VmInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(profile.name, color = VmMuted, fontSize = 12.sp)
             }
             Text(
                 if (isConnected) "● BAĞLI" else "● BAĞLANIYOR",
-                color = if (isConnected) VmGreen else Color(0xFFFFC56D),
+                color = if (isConnected) VmGreen else Color(0xFF986C23),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -362,7 +363,7 @@ private fun VmDashboard(
             shape = RoundedCornerShape(14.dp)
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(metrics?.hostname ?: profile.host, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(metrics?.hostname ?: profile.host, color = VmInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(connectionStatus, color = VmMuted, fontSize = 11.sp)
                 if (metrics != null) {
                     Text("${metrics.cpuCores} vCPU  •  Load ${metrics.loadAverage}", color = VmGreen, fontSize = 11.sp)
@@ -404,11 +405,11 @@ private fun VmDashboard(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("AĞ TRAFİĞİ", color = VmMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("↓ İndirme", color = Color.White, fontSize = 12.sp)
+                        Text("↓ İndirme", color = VmInk, fontSize = 12.sp)
                         Text("${formatRate(metrics.rxPerSecond)}", color = VmGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("↑ Gönderme", color = Color.White, fontSize = 12.sp)
+                        Text("↑ Gönderme", color = VmInk, fontSize = 12.sp)
                         Text("${formatRate(metrics.txPerSecond)}", color = VmGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text("Hız değerleri ölçümler arasındaki farktan hesaplanır.", color = VmMuted, fontSize = 10.sp)
@@ -417,7 +418,7 @@ private fun VmDashboard(
         }
 
         metricsError?.let {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF321D22))) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEEEE))) {
                 Text(it, modifier = Modifier.padding(12.dp), color = VmRed, fontSize = 11.sp)
             }
         }
@@ -428,7 +429,7 @@ private fun VmDashboard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Otomatik yenileme", color = Color.White, fontSize = 12.sp)
+                Text("Otomatik yenileme", color = VmInk, fontSize = 12.sp)
                 Text("15 saniyede bir", color = VmMuted, fontSize = 10.sp)
             }
             Switch(checked = autoRefresh, onCheckedChange = onAutoRefreshChange, enabled = isConnected)
@@ -467,12 +468,12 @@ private fun MetricCard(title: String, value: String, detail: String, progress: F
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(title, color = VmMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text(value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = VmInk, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             LinearProgressIndicator(
                 progress = { safeProgress },
                 modifier = Modifier.fillMaxWidth().height(7.dp),
                 color = color,
-                trackColor = Color(0xFF263442)
+                trackColor = Color(0xFFE4EAE6)
             )
             Text(detail, color = VmMuted, fontSize = 11.sp)
         }

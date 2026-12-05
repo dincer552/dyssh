@@ -82,3 +82,9 @@ Never commit passwords, private keys, OIDC tokens, signer admin tokens, JKS file
 ## My App Store publication check
 
 The store catalog entry is already configured in `dincer552/socialworst/app-catalog.json` with package `com.dincer552.dyssh`, repository `dincer552/dyssh` and asset `dyssh.apk`. A catalog entry alone is not an installable listing: the repository must have a published GitHub Release containing the signed `dyssh.apk` asset. Until that exists, the store correctly shows the app as waiting for a release. Publish only the APK signed by the existing DYSSH certificate; never upload the debug or unsigned validation APK.
+
+## Android AI runtime
+
+The Android chat uses the ZeroClaw `ops` agent through the VM-local A2A bridge. The app sends prompts over its existing verified SSH/Cloudflare Access session. NVIDIA API credentials and the ZeroClaw pairing token stay on the VM; they are never bundled in the APK or sent to the phone.
+
+The legacy `dyssh-ai-agent.service` worker is no longer part of the chat path. After the updated APK and ZeroClaw bridge release are available, run `vm-agent/remove-ai-agent.sh` (or the updated `vm-agent/deploy-azure-vm.sh`) on the VM. It removes the service unit while preserving the old config, database and files for rollback. The Android app displays ZeroClaw as the only chat runtime.

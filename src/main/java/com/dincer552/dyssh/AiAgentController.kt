@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.PriorityQueue
+import java.util.UUID
 
 data class AiConversation(
     val id: String,
@@ -72,6 +73,7 @@ data class AgentRuntimeStatus(
     val zeroClawVersion: String,
     val zeroClawServiceState: String,
     val zeroClawServiceActive: Boolean,
+    val zeroClawServiceLoaded: Boolean,
     val zeroClawServiceEnabled: String,
     val zeroClawSourceCommit: String,
     val zeroClawPid: Long,
@@ -103,6 +105,7 @@ class AiAgentController(
         val command: String,
         val priority: Int,
         val sequence: Long,
+        val timeoutMs: Int,
         val completion: (Result<JSONObject>) -> Unit
     )
 
@@ -117,18 +120,11 @@ class AiAgentController(
         compareBy<ApiRequest> { it.priority }.thenBy { it.sequence }
     )
     private var requestSequence = 0L
-    private val eventCursors = mutableMapOf<String, Long>()
+    private var messageSequence = 0L
     private var snapshot = Snapshot(
+        chats = readChats(),
         selectedChatId = prefs.getString("selected_chat_id", null)
     )
-
-    private val refreshRunnable = object : Runnable {
-        override fun run() {
-            if (snapshot.tasks.any { it.status in ACTIVE_STATUSES }) {
-                refreshSelectedChat(showLoading = false)
-            }
-        }
-    }
 
     fun snapshot() = snapshot
 
@@ -143,82 +139,69 @@ class AiAgentController(
     }
 
     fun refreshChats() {
-        requestApi(JSONObject().put("action", "chat.list")) { result ->
-            result.onSuccess { response ->
-                val chats = parseChats(response.optJSONArray("chats"))
-                if (chats.isEmpty()) {
-                    createChat()
-                    return@onSuccess
-                }
-                val selected = chats.firstOrNull { it.id == snapshot.selectedChatId } ?: chats.first()
-                setSelectedChat(selected.id)
-                update(chats = chats, selectedChatId = selected.id)
-                refreshSelectedChat()
-            }.onFailure { error ->
-                update(status = friendlyError(error), busy = false)
-            }
+        val chats = readChats()
+        if (chats.isEmpty()) {
+            createChat()
+            return
         }
+        val selectedId = chats.firstOrNull { it.id == snapshot.selectedChatId }?.id ?: chats.first().id
+        setSelectedChat(selectedId)
+        update(chats = chats, selectedChatId = selectedId, status = "ZeroClaw sohbetleri yükleniyor…")
+        loadConversation(selectedId)
     }
 
     fun createChat() {
-        requestApi(JSONObject().put("action", "chat.create").put("title", "Yeni sohbet")) { result ->
-            result.onSuccess { response ->
-                val chat = parseChat(response.optJSONObject("chat"))
-                if (chat == null) {
-                    update(status = "Yeni sohbet yanıtı okunamadı.", busy = false)
-                    return@onSuccess
-                }
-                setSelectedChat(chat.id)
-                update(
-                    chats = listOf(chat) + snapshot.chats,
-                    selectedChatId = chat.id,
-                    messages = emptyList(),
-                    tasks = emptyList(),
-                    selectedTaskId = null,
-                    taskEvents = emptyList(),
-                    checkpoints = emptyList(),
-                    hasOlderMessages = false,
-                    olderMessagesCursor = null,
-                    status = "Yeni sohbet hazır.",
-                    busy = false
-                )
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
+        val chat = AiConversation(
+            id = UUID.randomUUID().toString(),
+            title = "Yeni sohbet",
+            lastMessage = null,
+            taskCount = 0,
+            activeTaskCount = 0
+        )
+        val chats = listOf(chat) + readChats()
+        writeChats(chats)
+        setSelectedChat(chat.id)
+        update(
+            chats = chats,
+            selectedChatId = chat.id,
+            messages = emptyList(),
+            tasks = emptyList(),
+            selectedTaskId = null,
+            taskEvents = emptyList(),
+            checkpoints = emptyList(),
+            hasOlderMessages = false,
+            olderMessagesCursor = null,
+            status = "Yeni ZeroClaw sohbeti hazır.",
+            busy = false
+        )
     }
 
     fun renameChat(title: String) {
         val chatId = snapshot.selectedChatId ?: return
-        requestApi(
-            JSONObject().put("action", "chat.rename")
-                .put("chat_id", chatId)
-                .put("title", title)
-        ) { result ->
-            result.onSuccess { response ->
-                val renamed = parseChat(response.optJSONObject("chat"))
-                if (renamed != null) {
-                    update(chats = snapshot.chats.map { if (it.id == renamed.id) renamed else it })
-                }
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
+        val cleaned = title.trim().take(80).ifBlank { "Sohbet" }
+        val chats = snapshot.chats.map { if (it.id == chatId) it.copy(title = cleaned) else it }
+        writeChats(chats)
+        update(chats = chats, status = "Sohbet adı güncellendi.")
     }
 
     fun deleteChat() {
         val chatId = snapshot.selectedChatId ?: return
-        handler.removeCallbacks(refreshRunnable)
-        requestApi(JSONObject().put("action", "chat.delete").put("chat_id", chatId)) { result ->
+        val command = bridgeCommand(chatId, "--delete-conversation")
+        update(status = "ZeroClaw sohbeti siliniyor…", busy = true)
+        requestCommand(command, timeoutMs = 30_000) { result ->
             result.onSuccess {
-                eventCursors.clear()
+                val remaining = snapshot.chats.filterNot { it.id == chatId }
+                writeChats(remaining)
+                prefs.edit().remove("selected_chat_id").apply()
                 update(
-                    chats = snapshot.chats.filterNot { it.id == chatId },
+                    chats = remaining,
+                    selectedChatId = null,
                     messages = emptyList(),
                     tasks = emptyList(),
-                    selectedChatId = null,
                     selectedTaskId = null,
                     taskEvents = emptyList(),
                     checkpoints = emptyList(),
-                    hasOlderMessages = false,
-                    olderMessagesCursor = null,
-                    status = "Sohbet ve ilişkili görev hafızası silindi.",
+                    status = "Sohbet ZeroClaw geçmişinden silindi.",
                     busy = false
                 )
                 refreshChats()
@@ -228,8 +211,7 @@ class AiAgentController(
 
     fun selectChat(chatId: String) {
         if (chatId == snapshot.selectedChatId) return
-        handler.removeCallbacks(refreshRunnable)
-        eventCursors.clear()
+        if (!snapshot.chats.any { it.id == chatId }) return
         setSelectedChat(chatId)
         update(
             selectedChatId = chatId,
@@ -240,49 +222,94 @@ class AiAgentController(
             checkpoints = emptyList(),
             hasOlderMessages = false,
             olderMessagesCursor = null,
-            status = "Sohbet yükleniyor…",
+            status = "ZeroClaw sohbeti yükleniyor…",
             busy = false
         )
-        refreshSelectedChat()
+        loadConversation(chatId)
     }
 
     fun send(server: SshServerProfile?, text: String) {
         val prompt = text.trim()
-        if (prompt.isEmpty()) return
-        if (prompt.toByteArray(Charsets.UTF_8).size > 12_000) {
-            update(status = "Mesaj 12 KB sınırını aşıyor.", busy = false)
+        if (prompt.isEmpty() || snapshot.busy) return
+        if (prompt.toByteArray(Charsets.UTF_8).size > MAX_PROMPT_BYTES) {
+            update(status = "Mesaj 10 KB sınırını aşıyor.", busy = false)
             return
         }
-        profile = server
         val chatId = snapshot.selectedChatId
         if (chatId == null) {
             createChat()
-            update(status = "Sohbet oluşturuluyor. Mesajı tekrar gönder.", busy = false)
+            update(status = "Sohbet oluşturuldu. Mesajı tekrar gönder.", busy = false)
             return
         }
-        update(status = "Kalıcı görev kuyruğuna ekleniyor…", busy = true)
-        requestApi(
-            JSONObject().put("action", "task.submit")
-                .put("chat_id", chatId)
-                .put("prompt", prompt)
-        ) { result ->
+        profile = server
+        val taskId = UUID.randomUUID().toString()
+        val userMessage = AiChatMessage(
+            id = UUID.randomUUID().toString(),
+            taskId = taskId,
+            role = "user",
+            content = prompt,
+            truncated = false,
+            cursor = ++messageSequence
+        )
+        update(
+            messages = snapshot.messages + userMessage,
+            tasks = snapshot.tasks + AiTask(
+                id = taskId,
+                prompt = prompt,
+                status = "running",
+                phase = "ZeroClaw",
+                progress = "ZeroClaw yanıtı bekleniyor…",
+                step = 1,
+                checkpointId = null,
+                reply = "",
+                createdAt = ""
+            ),
+            selectedTaskId = taskId,
+            taskEvents = emptyList(),
+            checkpoints = emptyList(),
+            status = "ZeroClaw ops agent NVIDIA API üzerinden yanıtlıyor…",
+            busy = true
+        )
+        val encoded = Base64.encodeToString(prompt.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        requestCommand(bridgeCommand(chatId, "--prompt-b64 $encoded"), timeoutMs = RESPONSE_TIMEOUT_MS) { result ->
             result.onSuccess { response ->
-                val task = response.optJSONObject("task")
-                val taskId = task?.optString("id")?.takeUnless { it.isNullOrBlank() || it == "null" }
-                if (taskId == null) {
-                    update(status = "Görev kuyruğa eklenemedi.", busy = false)
+                val answer = response.optString("response").trim()
+                if (answer.isEmpty()) {
+                    update(status = "ZeroClaw boş yanıt döndürdü.", busy = false)
                     return@onSuccess
                 }
-                update(
-                    selectedTaskId = taskId,
-                    status = "Görev bekliyor. Uygulama kapansa da VM'de devam eder.",
-                    busy = true,
-                    taskEvents = emptyList(),
-                    checkpoints = emptyList()
+                val assistant = AiChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    taskId = taskId,
+                    role = "assistant",
+                    content = answer,
+                    truncated = false,
+                    cursor = ++messageSequence
                 )
-                eventCursors[taskId] = 0L
-                refreshSelectedChat()
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
+                val completedTasks = snapshot.tasks.map {
+                    if (it.id == taskId) it.copy(
+                        status = "completed",
+                        phase = "complete",
+                        progress = "ZeroClaw yanıtladı",
+                        step = 1,
+                        reply = answer
+                    ) else it
+                }
+                update(
+                    chats = refreshChatMetadata(chatId, prompt, answer, completedTasks.size),
+                    messages = snapshot.messages + assistant,
+                    tasks = completedTasks,
+                    status = "ZeroClaw yanıt verdi.",
+                    busy = false
+                )
+            }.onFailure { error ->
+                update(
+                    tasks = snapshot.tasks.filterNot { it.id == taskId },
+                    selectedTaskId = null,
+                    status = friendlyError(error),
+                    busy = false
+                )
+            }
         }
     }
 
@@ -291,10 +318,8 @@ class AiAgentController(
             update(agentControlMessage = "Önce bir SSH sunucusu seç.")
             return
         }
-        update(agentControlBusy = true, agentControlMessage = "Agent sürümü ve servis durumu sorgulanıyor…")
-        requestCommand(
-            "/usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py status"
-        ) { result ->
+        update(agentControlBusy = true, agentControlMessage = "ZeroClaw sürümü ve servis durumu sorgulanıyor…")
+        requestCommand("/usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py status", timeoutMs = 30_000) { result ->
             result.onSuccess { response ->
                 update(
                     agentRuntimeStatus = parseAgentRuntimeStatus(response),
@@ -302,252 +327,179 @@ class AiAgentController(
                     agentControlMessage = null
                 )
             }.onFailure { error ->
-                update(
-                    agentControlBusy = false,
-                    agentControlMessage = friendlyAgentControlError(error)
-                )
+                update(agentControlBusy = false, agentControlMessage = friendlyAgentControlError(error))
             }
         }
     }
 
     fun restartAgent() {
         if (profile == null || snapshot.agentControlBusy) return
-        update(agentControlBusy = true, agentControlMessage = "DYSSH AI Agent güvenli şekilde yeniden başlatılıyor…")
+        update(agentControlBusy = true, agentControlMessage = "ZeroClaw yeniden başlatılıyor…")
         requestCommand(
-            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart-dyssh-agent",
-            priority = 0
+            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart-zeroclaw",
+            priority = 0,
+            timeoutMs = 60_000
         ) { result ->
             result.onSuccess { response ->
                 update(
                     agentRuntimeStatus = parseAgentRuntimeStatus(response),
                     agentControlBusy = false,
-                    agentControlMessage = "DYSSH AI Agent yeniden başlatıldı ve tekrar aktif."
+                    agentControlMessage = "ZeroClaw yeniden başlatıldı ve aktif."
                 )
                 handler.postDelayed({ refreshAgentStatus() }, 1_000)
             }.onFailure { error ->
-                update(
-                    agentControlBusy = false,
-                    agentControlMessage = friendlyAgentControlError(error)
-                )
+                update(agentControlBusy = false, agentControlMessage = friendlyAgentControlError(error))
             }
         }
     }
 
     fun loadOlderMessages() {
-        val chatId = snapshot.selectedChatId ?: return
-        val before = snapshot.olderMessagesCursor ?: return
-        requestApi(
-            JSONObject().put("action", "chat.messages")
-                .put("chat_id", chatId)
-                .put("before", before)
-            .put("limit", 8)
-        ) { result ->
-            result.onSuccess { response ->
-                val page = parseMessages(response.optJSONArray("messages"))
-                update(
-                    messages = page + snapshot.messages,
-                    hasOlderMessages = response.optBoolean("has_more"),
-                    olderMessagesCursor = response.longOrNull("before")
-                )
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
+        update(hasOlderMessages = false, status = "ZeroClaw sohbet geçmişinin tamamı gösteriliyor.")
     }
 
     fun cancelTask(taskId: String? = null) {
-        val targetId = taskId ?: selectedTaskIdOrActive() ?: return
-        requestApi(JSONObject().put("action", "task.cancel").put("task_id", targetId)) { result ->
-            result.onSuccess {
-                update(status = "Görev durduruluyor…", busy = true)
-                refreshSelectedChat(showLoading = false)
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
+        update(status = "ZeroClaw yanıtı tamamlandıktan sonra iptal edilebilir.", busy = snapshot.busy)
     }
 
     fun resumeTask(taskId: String? = null) {
-        val targetId = taskId ?: selectedTaskIdOrActive() ?: return
-        requestApi(JSONObject().put("action", "task.resume").put("task_id", targetId)) { result ->
-            result.onSuccess {
-                update(
-                    selectedTaskId = targetId,
-                    status = "Görev son checkpoint'ten devam ediyor…",
-                    busy = true,
-                    taskEvents = emptyList(),
-                    checkpoints = emptyList()
-                )
-                eventCursors[targetId] = 0L
-                refreshSelectedChat(showLoading = false)
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
+        update(status = "Tamamlanan istek yeniden başlatılamaz; yeni mesaj gönder.", busy = false)
     }
 
     fun deleteTask(taskId: String) {
-        requestApi(JSONObject().put("action", "task.delete").put("task_id", taskId)) { result ->
-            result.onSuccess {
-                update(
-                    tasks = snapshot.tasks.filterNot { it.id == taskId },
-                    messages = snapshot.messages.filterNot { it.taskId == taskId },
-                    selectedTaskId = if (snapshot.selectedTaskId == taskId) null else snapshot.selectedTaskId,
-                    taskEvents = if (snapshot.selectedTaskId == taskId) emptyList() else snapshot.taskEvents,
-                    checkpoints = if (snapshot.selectedTaskId == taskId) emptyList() else snapshot.checkpoints,
-                    status = "Görev silindi.",
-                    busy = false
-                )
-                refreshSelectedChat(showLoading = false)
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
+        update(status = "Sohbet geçmişi ZeroClaw sohbeti sil seçeneğiyle silinir.")
     }
 
     fun selectTask(taskId: String) {
         update(selectedTaskId = taskId, taskEvents = emptyList(), checkpoints = emptyList())
-        eventCursors[taskId] = 0L
-        loadTaskDetails(taskId)
     }
 
     fun cancel() = cancelTask()
 
-    private fun selectedTaskIdOrActive(): String? =
-        snapshot.selectedTaskId
-            ?: snapshot.tasks.firstOrNull { it.status in ACTIVE_STATUSES }?.id
-
-    private fun refreshSelectedChat(showLoading: Boolean = true) {
-        val chatId = snapshot.selectedChatId ?: return
-        if (showLoading) update(status = "Sohbet ve görevler yükleniyor…", busy = snapshot.busy)
-        requestApi(JSONObject().put("action", "chat.get").put("chat_id", chatId)) { result ->
+    private fun loadConversation(chatId: String) {
+        requestCommand(bridgeCommand(chatId, "--history"), timeoutMs = 30_000) { result ->
             result.onSuccess { response ->
-                val tasks = parseTasks(response.optJSONArray("tasks"))
-                val selectedTask = snapshot.selectedTaskId
-                    ?.takeIf { id -> tasks.any { it.id == id } }
-                    ?: tasks.firstOrNull { it.status in ACTIVE_STATUSES }?.id
-                val wasBusy = snapshot.busy
-                val busy = tasks.any { it.status in ACTIVE_STATUSES }
+                val messages = parseHistory(response.optJSONArray("messages"))
+                val tasks = buildTasks(messages)
+                val lastAnswer = messages.lastOrNull { it.role == "assistant" }?.content
+                val chats = snapshot.chats.map {
+                    if (it.id == chatId) it.copy(
+                        lastMessage = lastAnswer,
+                        taskCount = tasks.size,
+                        activeTaskCount = 0,
+                        latestTaskStatus = if (tasks.isNotEmpty()) "completed" else null
+                    ) else it
+                }
                 update(
-                    chats = snapshot.chats.map {
-                        if (it.id == chatId) {
-                            it.copy(
-                                taskCount = tasks.size,
-                                activeTaskCount = tasks.count { task -> task.status in ACTIVE_STATUSES },
-                                latestTaskStatus = tasks.maxByOrNull { it.createdAt }?.status
-                            )
-                        } else it
-                    },
+                    chats = chats,
+                    messages = messages,
                     tasks = tasks,
-                    selectedTaskId = selectedTask,
-                    busy = busy,
-                    status = when {
-                        busy -> tasks.firstOrNull { it.status in ACTIVE_STATUSES }?.progress ?: "Görev çalışıyor…"
-                        wasBusy -> "Görev durumu güncellendi."
-                        else -> snapshot.status
-                    }
+                    selectedTaskId = tasks.lastOrNull()?.id,
+                    taskEvents = emptyList(),
+                    checkpoints = emptyList(),
+                    hasOlderMessages = false,
+                    olderMessagesCursor = null,
+                    status = "ZeroClaw sohbeti hazır.",
+                    busy = false
                 )
-                if (snapshot.messages.isEmpty() || showLoading) loadLatestMessages()
-                selectedTask?.let(::loadTaskStatus)
-                if (busy) handler.removeCallbacks(refreshRunnable).also {
-                    handler.postDelayed(refreshRunnable, POLL_INTERVAL_MS)
-                } else handler.removeCallbacks(refreshRunnable)
-            }.onFailure { error ->
-                update(status = friendlyError(error), busy = false)
+            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
+        }
+    }
+
+    private fun parseHistory(array: JSONArray?): List<AiChatMessage> {
+        if (array == null) return emptyList()
+        val result = mutableListOf<AiChatMessage>()
+        var turnId: String? = null
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val role = item.optString("role")
+            val content = item.optString("text")
+            if (role !in setOf("user", "assistant") || content.isBlank()) continue
+            if (role == "user") turnId = UUID.randomUUID().toString()
+            result += AiChatMessage(
+                id = UUID.randomUUID().toString(),
+                taskId = turnId,
+                role = role,
+                content = content,
+                truncated = false,
+                cursor = ++messageSequence
+            )
+        }
+        return result
+    }
+
+    private fun buildTasks(messages: List<AiChatMessage>): List<AiTask> {
+        val grouped = messages.filter { it.role == "user" }.map { user ->
+            val reply = messages.firstOrNull { it.taskId == user.taskId && it.role == "assistant" }?.content.orEmpty()
+            AiTask(
+                id = user.taskId ?: user.id,
+                prompt = user.content,
+                status = if (reply.isBlank()) "failed" else "completed",
+                phase = if (reply.isBlank()) "failed" else "complete",
+                progress = if (reply.isBlank()) "Yanıt bulunamadı" else "ZeroClaw yanıtladı",
+                step = 1,
+                checkpointId = null,
+                reply = reply,
+                createdAt = ""
+            )
+        }
+        return grouped
+    }
+
+    private fun refreshChatMetadata(chatId: String, prompt: String, answer: String, count: Int): List<AiConversation> {
+        val chats = snapshot.chats.map {
+            if (it.id == chatId) it.copy(
+                lastMessage = answer,
+                taskCount = count,
+                activeTaskCount = 0,
+                latestTaskStatus = "completed"
+            ) else it
+        }
+        writeChats(chats)
+        return chats
+    }
+
+    private fun readChats(): List<AiConversation> {
+        val raw = prefs.getString(CHATS_KEY, null) ?: return emptyList()
+        return runCatching {
+            val items = JSONArray(raw)
+            (0 until items.length()).mapNotNull { index ->
+                val item = items.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").takeIf { it.matches(UUID_PATTERN) } ?: return@mapNotNull null
+                AiConversation(
+                    id = id,
+                    title = item.optString("title", "Sohbet").take(80),
+                    lastMessage = null,
+                    taskCount = 0,
+                    activeTaskCount = 0
+                )
             }
-        }
+        }.getOrDefault(emptyList())
     }
 
-    private fun loadLatestMessages() {
-        val chatId = snapshot.selectedChatId ?: return
-        requestApi(
-            JSONObject().put("action", "chat.messages")
-                .put("chat_id", chatId)
-            .put("limit", 8)
-        ) { result ->
-            result.onSuccess { response ->
-                update(
-                    messages = parseMessages(response.optJSONArray("messages")),
-                    hasOlderMessages = response.optBoolean("has_more"),
-                    olderMessagesCursor = response.longOrNull("before")
-                )
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
+    private fun writeChats(chats: List<AiConversation>) {
+        val items = JSONArray()
+        chats.forEach { chat ->
+            items.put(JSONObject().put("id", chat.id).put("title", chat.title))
         }
-    }
-
-    private fun loadTaskStatus(taskId: String) {
-        val cursor = eventCursors[taskId] ?: 0L
-        requestApi(
-            JSONObject().put("action", "task.status")
-                .put("task_id", taskId)
-                .put("after", cursor)
-        ) { result ->
-            result.onSuccess { response ->
-                val job = response.optJSONObject("job") ?: return@onSuccess
-                val updatedTask = parseTask(job) ?: return@onSuccess
-                val current = snapshot.tasks.map { if (it.id == taskId) updatedTask else it }
-                val events = parseEvents(response.optJSONArray("events"))
-                if (events.isNotEmpty()) {
-                    eventCursors[taskId] = events.maxOf { it.id }
-                }
-                val selected = snapshot.selectedTaskId == taskId
-                val terminal = updatedTask.status !in ACTIVE_STATUSES
-                update(
-                    tasks = current,
-                    taskEvents = if (selected) snapshot.taskEvents + events else snapshot.taskEvents,
-                    busy = current.any { it.status in ACTIVE_STATUSES },
-                    status = if (terminal) updatedTask.progress else snapshot.status
-                )
-                if (terminal) loadLatestMessages()
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
-    }
-
-    private fun loadTaskDetails(taskId: String) {
-        requestApi(
-            JSONObject().put("action", "task.checkpoints").put("task_id", taskId)
-        ) { result ->
-            result.onSuccess { response ->
-                val items = response.optJSONArray("checkpoints") ?: JSONArray()
-                val parsed = (0 until items.length()).mapNotNull { index ->
-                    val item = items.optJSONObject(index) ?: return@mapNotNull null
-                    AiTaskCheckpoint(
-                        id = item.optString("id"),
-                        sequence = item.optInt("sequence"),
-                        summary = item.optString("summary"),
-                        reason = item.optString("reason"),
-                        createdAt = item.optString("created_at")
-                    )
-                }
-                update(checkpoints = parsed)
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
-        }
-        loadTaskStatus(taskId)
+        prefs.edit().putString(CHATS_KEY, items.toString()).apply()
     }
 
     private fun setSelectedChat(chatId: String) {
         prefs.edit().putString("selected_chat_id", chatId).apply()
     }
 
-    private fun requestApi(
-        body: JSONObject,
-        completion: (Result<JSONObject>) -> Unit
-    ) {
-        val encoded = Base64.encodeToString(
-            body.toString().toByteArray(Charsets.UTF_8),
-            Base64.NO_WRAP
-        )
-        val action = body.optString("action")
-        val priority = if (action in HIGH_PRIORITY_ACTIONS) 0 else 10
-        enqueueCommand("python3 /opt/dyssh-ai/agent.py api --request-b64 $encoded", priority, completion)
+    private fun bridgeCommand(chatId: String, arguments: String): String {
+        require(chatId.matches(UUID_PATTERN)) { "Sohbet kimliği geçersiz." }
+        return "/usr/bin/python3 \"\$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py\" --conversation-id $chatId $arguments"
     }
 
     private fun requestCommand(
         command: String,
         priority: Int = 10,
+        timeoutMs: Int = RESPONSE_TIMEOUT_MS,
         completion: (Result<JSONObject>) -> Unit
     ) {
-        enqueueCommand(command, priority, completion)
-    }
-
-    private fun enqueueCommand(
-        command: String,
-        priority: Int,
-        completion: (Result<JSONObject>) -> Unit
-    ) {
-        apiQueue.add(ApiRequest(command, priority, requestSequence++, completion))
+        apiQueue.add(ApiRequest(command, priority, requestSequence++, timeoutMs, completion))
         ensureConnected()
         dispatchNextApi()
     }
@@ -579,11 +531,7 @@ class AiAgentController(
         remoteInFlight = true
         activeManager.executeCommand(
             request.command,
-            timeoutMs = if (
-                request.command.endsWith(" restart") ||
-                request.command.endsWith(" restart-dyssh-agent") ||
-                request.command.endsWith(" restart-zeroclaw")
-            ) 60_000 else 30_000,
+            timeoutMs = request.timeoutMs,
             maxOutputBytes = 262_144
         ) { result ->
             handler.post {
@@ -591,7 +539,7 @@ class AiAgentController(
                 val parsed = result.mapCatching { output ->
                     val response = JSONObject(output.trim())
                     if (!response.optBoolean("ok")) {
-                        throw IOException(response.optString("error", "AI işlemi başarısız oldu."))
+                        throw IOException(response.optString("error", "ZeroClaw işlemi başarısız oldu."))
                     }
                     response
                 }
@@ -609,128 +557,37 @@ class AiAgentController(
 
     private fun parseAgentRuntimeStatus(response: JSONObject): AgentRuntimeStatus =
         AgentRuntimeStatus(
-            dysshAgentVersion = response.optString("dyssh_agent_version", "Bilinmiyor"),
-            dysshAgentSourceRef = response.optString("dyssh_agent_source_ref", "unknown"),
-            dysshAgentSourceCommit = response.optString("dyssh_agent_source_commit", "unknown"),
-            dysshAgentFingerprint = response.optString("dyssh_agent_fingerprint", ""),
-            dysshAgentServiceState = response.optString("dyssh_agent_service_state", "unknown"),
-            dysshAgentServiceActive = response.optBoolean("dyssh_agent_service_active"),
+            dysshAgentVersion = "Kaldırılacak",
+            dysshAgentSourceRef = "ZeroClaw kullanılacak",
+            dysshAgentSourceCommit = "unknown",
+            dysshAgentFingerprint = "",
+            dysshAgentServiceState = response.optString("dyssh_agent_service_state", "inactive"),
+            dysshAgentServiceActive = false,
             dysshAgentServiceLoaded = response.optBoolean("dyssh_agent_service_loaded"),
-            dysshAgentServiceEnabled = response.optString("dyssh_agent_service_enabled", "unknown"),
-            dysshAgentPid = response.optLong("dyssh_agent_main_pid"),
+            dysshAgentServiceEnabled = response.optString("dyssh_agent_service_enabled", "disabled"),
+            dysshAgentPid = 0L,
             zeroClawVersion = response.optString("zeroclaw_version", "not-installed"),
             zeroClawServiceState = response.optString("zeroclaw_service_state", "unknown"),
             zeroClawServiceActive = response.optBoolean("zeroclaw_service_active"),
+            zeroClawServiceLoaded = response.optBoolean("zeroclaw_service_loaded"),
             zeroClawServiceEnabled = response.optString("zeroclaw_service_enabled", "unknown"),
             zeroClawSourceCommit = response.optString("zeroclaw_source_commit", "unknown"),
             zeroClawPid = response.optLong("zeroclaw_main_pid"),
             integrationVersion = response.optString("integration_version", "Bilinmiyor")
         )
 
-    private fun friendlyAgentControlError(error: Throwable): String {
-        val message = error.message.orEmpty()
-        return when {
-            message.contains("No such file", true) ||
-                message.contains("can't open file", true) ->
-                "Agent kontrol aracı VM'de kurulu değil. zeroclawdyssh kurulum betiğini SSH kullanıcısıyla çalıştır."
-            message.contains("password is required", true) ||
-                message.contains("not allowed to execute", true) ||
-                message.contains("sudoers", true) ->
-                "Yeniden başlatma yetkisi kurulu değil. Agent-control kurulum betiğini SSH kullanıcısıyla çalıştır."
-            message.contains("SSH", true) || message.contains("disconnected", true) ->
-                "SSH bağlantısı yok. Bağlantıyı yenileyip tekrar dene."
-            else -> message.take(300).ifBlank { "Agent durumu alınamadı." }
-        }
-    }
-
-    private fun parseChats(array: JSONArray?): List<AiConversation> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            parseChat(array.optJSONObject(index))
-        }
-    }
-
-    private fun parseChat(item: JSONObject?): AiConversation? {
-        item ?: return null
-        val id = item.optString("id").takeUnless { it.isBlank() || it == "null" } ?: return null
-        return AiConversation(
-            id = id,
-            title = item.optString("title", "Sohbet"),
-            lastMessage = item.optString("last_message").takeUnless { it.isBlank() || it == "null" },
-            taskCount = item.optInt("task_count"),
-            activeTaskCount = item.optInt("active_task_count"),
-            latestTaskStatus = item.optString("latest_task_status").takeUnless { it.isBlank() || it == "null" }
-        )
-    }
-
-    private fun parseMessages(array: JSONArray?): List<AiChatMessage> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            AiChatMessage(
-                id = item.optString("id"),
-                taskId = item.optString("task_id").takeUnless { it.isBlank() || it == "null" },
-                role = item.optString("role"),
-                content = item.optString("content"),
-                truncated = item.optBoolean("truncated"),
-                cursor = item.optLong("cursor")
-            )
-        }
-    }
-
-    private fun parseTasks(array: JSONArray?): List<AiTask> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            parseTask(array.optJSONObject(index))
-        }
-    }
-
-    private fun parseTask(item: JSONObject?): AiTask? {
-        item ?: return null
-        val id = item.optString("id").takeUnless { it.isBlank() || it == "null" } ?: return null
-        return AiTask(
-            id = id,
-            prompt = item.optString("prompt"),
-            status = item.optString("status", "queued"),
-            phase = item.optString("phase"),
-            progress = item.optString("progress"),
-            step = item.optInt("step"),
-            checkpointId = item.optString("latest_checkpoint_id")
-                .takeUnless { it.isBlank() || it == "null" },
-            reply = item.optString("reply", item.optString("reply_preview")),
-            createdAt = item.optString("created_at")
-        )
-    }
-
-    private fun parseEvents(array: JSONArray?): List<AiTaskEvent> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            AiTaskEvent(
-                id = item.optLong("id"),
-                type = item.optString("type"),
-                message = item.optString("message"),
-                time = item.optString("time")
-            )
-        }
-    }
-
-    private fun JSONObject.longOrNull(key: String): Long? {
-        if (isNull(key)) return null
-        return optLong(key).takeIf { it > 0L }
-    }
+    private fun friendlyAgentControlError(error: Throwable): String = friendlyError(error)
 
     private fun friendlyError(error: Throwable): String {
         val message = error.message.orEmpty()
         return when {
             message.contains("timed out", true) || message.contains("zaman aşımı", true) ->
-                "SSH isteği zaman aşımına uğradı; VM görevi sürüyor olabilir."
+                "ZeroClaw yanıtı zaman aşımına uğradı; daha kısa mesajla tekrar dene."
             message.contains("No such file", true) || message.contains("can't open file", true) ->
-                "Kalıcı DYSSH AI worker VM'de kurulu değil."
-            message.contains("SSH bağlantısı etkin değil", true) ||
-                message.contains("disconnected", true) ->
-                "SSH bağlantısı kesildi. Bağlantı kurulduğunda yenileyip devam edebilirsin."
-            else -> message.take(400).ifBlank { "AI isteği tamamlanamadı." }
+                "ZeroClaw köprüsü VM'de kurulu değil. Updater sürümünü kontrol et."
+            message.contains("SSH bağlantısı etkin değil", true) || message.contains("disconnected", true) ->
+                "SSH bağlantısı kesildi. Bağlantıyı yenileyip tekrar dene."
+            else -> message.take(300).ifBlank { "ZeroClaw isteği tamamlanamadı." }
         }
     }
 
@@ -776,7 +633,7 @@ class AiAgentController(
     override fun onConnected() {
         handler.post {
             connectionPending = false
-            update(status = "SSH bağlantısı hazır · NIM görev servisine bağlanılıyor")
+            update(status = "SSH hazır · ZeroClaw ops agent kullanılacak")
             dispatchNextApi()
         }
     }
@@ -784,12 +641,9 @@ class AiAgentController(
     override fun onDisconnected() {
         handler.post {
             connectionPending = false
-            update(
-                status = if (snapshot.busy) {
-                    "SSH kesildi; VM görevi kalıcı olarak çalışmayı sürdürüyor."
-                } else "SSH bağlantısı kesildi."
-            )
-            if (snapshot.busy) handler.postDelayed(refreshRunnable, POLL_INTERVAL_MS)
+            update(status = if (snapshot.busy) {
+                "SSH kesildi; yanıt tamamlanmamış olabilir. Durumu kontrol edip gerekirse yeniden gönder."
+            } else "SSH bağlantısı kesildi.")
         }
     }
 
@@ -833,7 +687,6 @@ class AiAgentController(
     override fun onDiagnostic(message: String) = Unit
 
     fun close() {
-        handler.removeCallbacks(refreshRunnable)
         connectionPending = false
         apiQueue.clear()
         manager?.disconnect()
@@ -841,11 +694,9 @@ class AiAgentController(
     }
 
     companion object {
-        private const val POLL_INTERVAL_MS = 3_000L
-        private val ACTIVE_STATUSES = setOf("queued", "waiting", "running", "resuming")
-        private val HIGH_PRIORITY_ACTIONS = setOf(
-            "task.submit", "task.cancel", "task.resume", "task.delete",
-            "chat.create", "chat.rename", "chat.delete"
-        )
+        private const val MAX_PROMPT_BYTES = 10_000
+        private const val RESPONSE_TIMEOUT_MS = 300_000
+        private const val CHATS_KEY = "zeroclaw_chat_metadata"
+        private val UUID_PATTERN = Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }
 }
