@@ -2,10 +2,10 @@
 <resources>
     <style name="Theme.Dyssh" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#38D98A</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">#080D12</item>
-        <item name="android:navigationBarColor">#080D12</item>
-        <item name="android:windowBackground">#080D12</item>
+        <item name="android:colorAccent">#168A5A</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F5F7F5</item>
+        <item name="android:navigationBarColor">#F5F7F5</item>
+        <item name="android:windowBackground">#F5F7F5</item>
     </style>
 </resources>
