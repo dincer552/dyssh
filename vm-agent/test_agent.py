@@ -117,7 +117,8 @@ class AgentSafetyTests(unittest.TestCase):
     def test_shell_commands_are_serialized_with_a_bounded_wait(self):
         agent.LOCAL_MUTATION_LOCK.acquire()
         try:
-            with patch.object(agent, "COMMAND_QUEUE_TIMEOUT", 0.01):
+            with patch.object(agent, "COMMAND_QUEUE_TIMEOUT", 0.01), \
+                 patch.object(agent, "cancelled", return_value=False):
                 with self.assertRaisesRegex(TimeoutError, "Başka bir VM değişikliği çalışıyor"):
                     agent.execute_tool("run_command", {"command": "echo test"}, "task-1")
         finally:
