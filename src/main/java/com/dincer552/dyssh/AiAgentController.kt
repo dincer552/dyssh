@@ -12,6 +12,7 @@ import com.dincer552.dyssh.ssh.SshServerProfile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.PriorityQueue
 
 data class AiConversation(
     val id: String,
@@ -92,6 +93,8 @@ class AiAgentController(
 
     private data class ApiRequest(
         val command: String,
+        val priority: Int,
+        val sequence: Long,
         val completion: (Result<JSONObject>) -> Unit
     )
 
@@ -102,7 +105,10 @@ class AiAgentController(
     private var profile: SshServerProfile? = null
     private var connectionPending = false
     private var remoteInFlight = false
-    private val apiQueue = ArrayDeque<ApiRequest>()
+    private val apiQueue = PriorityQueue<ApiRequest>(
+        compareBy<ApiRequest> { it.priority }.thenBy { it.sequence }
+    )
+    private var requestSequence = 0L
     private val eventCursors = mutableMapOf<String, Long>()
     private var snapshot = Snapshot(
         selectedChatId = prefs.getString("selected_chat_id", null)
@@ -300,7 +306,8 @@ class AiAgentController(
         if (profile == null || snapshot.agentControlBusy) return
         update(agentControlBusy = true, agentControlMessage = "ZeroClaw güvenli şekilde yeniden başlatılıyor…")
         requestCommand(
-            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart"
+            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart",
+            priority = 0
         ) { result ->
             result.onSuccess { response ->
                 update(
@@ -514,21 +521,25 @@ class AiAgentController(
             body.toString().toByteArray(Charsets.UTF_8),
             Base64.NO_WRAP
         )
-        enqueueCommand("python3 /opt/dyssh-ai/agent.py api --request-b64 $encoded", completion)
+        val action = body.optString("action")
+        val priority = if (action in HIGH_PRIORITY_ACTIONS) 0 else 10
+        enqueueCommand("python3 /opt/dyssh-ai/agent.py api --request-b64 $encoded", priority, completion)
     }
 
     private fun requestCommand(
         command: String,
+        priority: Int = 10,
         completion: (Result<JSONObject>) -> Unit
     ) {
-        enqueueCommand(command, completion)
+        enqueueCommand(command, priority, completion)
     }
 
     private fun enqueueCommand(
         command: String,
+        priority: Int,
         completion: (Result<JSONObject>) -> Unit
     ) {
-        apiQueue.addLast(ApiRequest(command, completion))
+        apiQueue.add(ApiRequest(command, priority, requestSequence++, completion))
         ensureConnected()
         dispatchNextApi()
     }
@@ -556,7 +567,7 @@ class AiAgentController(
             ensureConnected()
             return
         }
-        val request = apiQueue.removeFirst()
+        val request = apiQueue.poll() ?: return
         remoteInFlight = true
         activeManager.executeCommand(
             request.command,
@@ -580,7 +591,7 @@ class AiAgentController(
 
     private fun failQueued(error: Throwable) {
         while (apiQueue.isNotEmpty()) {
-            apiQueue.removeFirst().completion(Result.failure(error))
+            apiQueue.poll()?.completion?.invoke(Result.failure(error))
         }
     }
 
@@ -812,5 +823,9 @@ class AiAgentController(
     companion object {
         private const val POLL_INTERVAL_MS = 3_000L
         private val ACTIVE_STATUSES = setOf("queued", "waiting", "running", "resuming")
+        private val HIGH_PRIORITY_ACTIONS = setOf(
+            "task.submit", "task.cancel", "task.resume", "task.delete",
+            "chat.create", "chat.rename", "chat.delete"
+        )
     }
 }
