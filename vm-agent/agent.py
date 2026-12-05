@@ -41,7 +41,7 @@ AGENT_VERSION = "1.0.0"
 STOP = threading.Event()
 ACTIVE: set[str] = set()
 LOCK = threading.Lock()
-COMMAND_LOCK = threading.Lock()
+LOCAL_MUTATION_LOCK = threading.Lock()
 
 SYSTEM_PROMPT = """You are DYSSH AI, an autonomous Linux VM administrator and software engineer.
 You operate on the user's own Azure VM and checked-out projects. The user authorizes autonomous
@@ -810,16 +810,26 @@ def mark_cancelled(job: dict, message: str, reason: str) -> None:
 
 
 def execute_tool(name: str, args: dict, job_id: str, job: dict | None = None) -> str:
-    if name != "run_command":
+    if name not in {"run_command", "write_file"}:
         return _execute_tool_unlocked(name, args, job_id, job)
-    if not COMMAND_LOCK.acquire(timeout=COMMAND_QUEUE_TIMEOUT):
-        raise TimeoutError(
-            "Başka bir VM komutu çalışıyor. Kaynakları korumak için komut kuyruğunda bekleme sınırı aşıldı."
-        )
+
+    deadline = time.monotonic() + COMMAND_QUEUE_TIMEOUT
+    while True:
+        if cancelled(job_id):
+            raise RuntimeError("Kullanıcı görevi yerel değişiklik başlamadan iptal etti.")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(
+                "Başka bir VM değişikliği çalışıyor. Kaynakları korumak için bekleme sınırı aşıldı."
+            )
+        if LOCAL_MUTATION_LOCK.acquire(timeout=min(0.25, remaining)):
+            break
     try:
+        if cancelled(job_id):
+            raise RuntimeError("Kullanıcı görevi yerel değişiklik başlamadan iptal edildi.")
         return _execute_tool_unlocked(name, args, job_id, job)
     finally:
-        COMMAND_LOCK.release()
+        LOCAL_MUTATION_LOCK.release()
 
 
 def select_runnable_tasks(
