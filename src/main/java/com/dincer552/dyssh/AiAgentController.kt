@@ -627,6 +627,8 @@ class AiAgentController(
             integrationVersion = response.optString("integration_version", "Bilinmiyor")
         )
 
+    private fun friendlyAgentControlError(error: Throwable): String = friendlyError(error)
+
     private fun friendlyError(error: Throwable): String {
         val message = error.message.orEmpty()
         return when {
