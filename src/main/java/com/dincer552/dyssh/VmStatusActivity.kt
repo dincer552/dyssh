@@ -26,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,11 +47,11 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.Locale
 
-private val VmBackground = Color(0xFF080D12)
-private val VmPanel = Color(0xFF121B24)
-private val VmGreen = Color(0xFF38D98A)
-private val VmMuted = Color(0xFF91A1B2)
-private val VmRed = Color(0xFFFF8A80)
+private val VmBackground = Color(0xFFF5F7F5)
+private val VmPanel = Color.White
+private val VmGreen = Color(0xFF168A5A)
+private val VmMuted = Color(0xFF69756E)
+private val VmRed = Color(0xFFB54747)
 
 private data class VmMetrics(
     val hostname: String,
@@ -94,7 +94,7 @@ class VmStatusActivity : ComponentActivity(), SshConnectionManager.SshCallback {
 
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(
+                colorScheme = lightColorScheme(
                     primary = VmGreen,
                     onPrimary = Color(0xFF06130C),
                     background = VmBackground,
@@ -350,7 +350,7 @@ private fun VmDashboard(
             }
             Text(
                 if (isConnected) "● BAĞLI" else "● BAĞLANIYOR",
-                color = if (isConnected) VmGreen else Color(0xFFFFC56D),
+                color = if (isConnected) VmGreen else Color(0xFF986C23),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -417,7 +417,7 @@ private fun VmDashboard(
         }
 
         metricsError?.let {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF321D22))) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEEEE))) {
                 Text(it, modifier = Modifier.padding(12.dp), color = VmRed, fontSize = 11.sp)
             }
         }
@@ -472,7 +472,7 @@ private fun MetricCard(title: String, value: String, detail: String, progress: F
                 progress = { safeProgress },
                 modifier = Modifier.fillMaxWidth().height(7.dp),
                 color = color,
-                trackColor = Color(0xFF263442)
+                trackColor = Color(0xFFE4EAE6)
             )
             Text(detail, color = VmMuted, fontSize = 11.sp)
         }
