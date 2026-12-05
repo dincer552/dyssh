@@ -85,6 +85,14 @@ The store catalog entry is already configured in `dincer552/socialworst/app-cata
 
 ## Android AI runtime
 
-The Android chat uses the ZeroClaw `ops` agent through the VM-local A2A bridge. The app sends prompts over its existing verified SSH/Cloudflare Access session. NVIDIA API credentials and the ZeroClaw pairing token stay on the VM; they are never bundled in the APK or sent to the phone.
+The Android chat connects directly to the ZeroClaw `ops` agent through the native Gateway WebSocket at `https://zeroclaw.dinceryuksek.com/ws/chat`. First-time pairing is initiated over the existing authenticated SSH connection; the returned Gateway token is stored using Android Keystore-backed encryption. Chat history, streaming responses, abort and delete use the Gateway HTTP/WebSocket API. The NVIDIA API key remains only on the VM.
 
-The legacy `dyssh-ai-agent.service` worker is no longer part of the chat path. After the updated APK and ZeroClaw bridge release are available, run `vm-agent/remove-ai-agent.sh` (or the updated `vm-agent/deploy-azure-vm.sh`) on the VM. It removes the service unit while preserving the old config, database and files for rollback. The Android app displays ZeroClaw as the only chat runtime.
+The Gateway stays bound to `127.0.0.1:42617`; the existing Cloudflare Tunnel publishes `zeroclaw.dinceryuksek.com` to that loopback service. Do not open port 42617 in the Azure NSG.
+
+After installing the native-WebSocket APK and confirming that a message receives a reply, run the one-time VM migration from `dincer552/zeroclawdyssh`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dincer552/zeroclawdyssh/cleanup/remove-legacy-bridge/scripts/migrate-native-websocket.sh | bash
+```
+
+It disables A2A, removes the Python bridge and old bridge updater, and preserves ZeroClaw, NVIDIA configuration, memory, workspace, SQLite sessions and agent prompts. The older `dyssh-ai-agent.service` is a separate legacy worker and is not removed by this migration.
