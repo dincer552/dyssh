@@ -305,7 +305,7 @@ class AiAgentController(
     }
 
     fun refreshGatewayStatus() {
-        update(gatewayTestSuccess=null, gatewayTestMessage="Native ZeroClaw WebSocket bağlantısı kullanılıyor.", status="Native ZeroClaw WebSocket kullanılacak.")
+        update(gatewayTestSuccess=null, gatewayTestMessage="Native ZeroClaw WebSocket bağlantısı kullanılıyor.")
     }
     fun testGatewayConnection() {
         val chatId=snapshot.selectedChatId ?: return
