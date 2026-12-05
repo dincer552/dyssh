@@ -469,7 +469,7 @@ private fun AiCommandPanel(
  val wideLayout=context.resources.configuration.screenWidthDp>=840
  val clipboard=LocalClipboardManager.current
  var prompt by remember { mutableStateOf("") }
- var historyQuery by remember { mutableStateOf("") }
+ var historyQuery by remember(snapshot.selectedChatId) { mutableStateOf("") }
  var expanded by remember { mutableStateOf(false) }
  var chatListOpen by remember { mutableStateOf(false) }
  var historyOpen by remember { mutableStateOf(false) }
