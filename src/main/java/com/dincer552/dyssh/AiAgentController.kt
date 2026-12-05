@@ -9,6 +9,10 @@ import android.os.Looper
 import android.util.Base64
 import com.dincer552.dyssh.ssh.SshConnectionManager
 import com.dincer552.dyssh.ssh.SshServerProfile
+import com.dincer552.dyssh.security.SecureKeyStorage
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -145,6 +149,16 @@ class AiAgentController(
     private val handler = Handler(Looper.getMainLooper())
     private var manager: SshConnectionManager? = null
     private var profile: SshServerProfile? = null
+    private val secureKeyStorage = SecureKeyStorage(appContext)
+    private var gatewayClient: ZeroClawGatewayClient? = null
+    private var gatewayProfileId: String? = null
+    private var gatewayToken: String? = null
+    private var gatewaySessionId: String? = null
+    private var gatewaySocketConnected = false
+    private var gatewayConnecting = false
+    private val gatewayConnectCallbacks = mutableListOf<(Result<String>) -> Unit>()
+    private var pendingGatewayTaskId: String? = null
+    private var gatewayStreamingAnswer = StringBuilder()
     private var connectionPending = false
     private var remoteInFlight = false
     private val apiQueue = PriorityQueue<ApiRequest>(
@@ -186,6 +200,9 @@ class AiAgentController(
     }
 
     fun createChat() {
+        gatewayClient?.close()
+        gatewaySocketConnected = false
+        gatewaySessionId = null
         val chat = AiConversation(
             id = UUID.randomUUID().toString(),
             title = "Yeni task",
@@ -222,26 +239,25 @@ class AiAgentController(
 
     fun deleteChat() {
         val chatId = snapshot.selectedChatId ?: return
-        val command = bridgeCommand(chatId, "--delete-conversation")
         update(status = "ZeroClaw sohbeti siliniyor…", busy = true)
-        requestCommand(command, timeoutMs = 30_000) { result ->
-            result.onSuccess {
-                val remaining = snapshot.chats.filterNot { it.id == chatId }
-                writeChats(remaining)
-                prefs.edit().remove("selected_chat_id").apply()
-                update(
-                    chats = remaining,
-                    selectedChatId = null,
-                    messages = emptyList(),
-                    tasks = emptyList(),
-                    selectedTaskId = null,
-                    taskEvents = emptyList(),
-                    checkpoints = emptyList(),
-                    status = "Task ZeroClaw geçmişinden silindi.",
-                    busy = false
-                )
-                refreshChats()
-            }.onFailure { error -> update(status = friendlyError(error), busy = false) }
+        ensureGatewayToken { result ->
+            result.onSuccess { token ->
+                gatewayClient?.deleteSession(chatId, token) { deleted ->
+                    handler.post {
+                        deleted.onSuccess {
+                            val remaining = snapshot.chats.filterNot { it.id == chatId }
+                            writeChats(remaining)
+                            prefs.edit().remove("selected_chat_id").apply()
+                            gatewayClient?.close()
+                            gatewaySessionId = null
+                            update(chats=remaining, selectedChatId=null, messages=emptyList(), tasks=emptyList(),
+                                selectedTaskId=null, taskEvents=emptyList(), checkpoints=emptyList(),
+                                status="Sohbet ZeroClaw geçmişinden silindi.", busy=false)
+                            refreshChats()
+                        }.onFailure { error -> update(status=friendlyError(error), busy=false) }
+                    }
+                }
+            }.onFailure { error -> update(status=friendlyError(error), busy=false) }
         }
     }
 
@@ -265,86 +281,28 @@ class AiAgentController(
     }
 
     fun send(server: SshServerProfile?, text: String) {
-        val prompt = text.trim()
-        if (prompt.isEmpty() || snapshot.busy) return
-        if (prompt.toByteArray(Charsets.UTF_8).size > MAX_PROMPT_BYTES) {
-            update(status = "Mesaj 10 KB sınırını aşıyor.", busy = false)
-            return
-        }
-        val chatId = snapshot.selectedChatId
-        if (chatId == null) {
-            createChat()
-            update(status = "Task oluşturuldu. Mesajı tekrar gönder.", busy = false)
-            return
-        }
-        profile = server
-        val taskId = UUID.randomUUID().toString()
-        val userMessage = AiChatMessage(
-            id = UUID.randomUUID().toString(),
-            taskId = taskId,
-            role = "user",
-            content = prompt,
-            truncated = false,
-            cursor = ++messageSequence
-        )
-        update(
-            messages = snapshot.messages + userMessage,
-            tasks = snapshot.tasks + AiTask(
-                id = taskId,
-                prompt = prompt,
-                status = "running",
-                phase = "ZeroClaw",
-                progress = "ZeroClaw yanıtı bekleniyor…",
-                step = 1,
-                checkpointId = null,
-                reply = "",
-                createdAt = ""
-            ),
-            selectedTaskId = taskId,
-            taskEvents = emptyList(),
-            checkpoints = emptyList(),
-            status = "ZeroClaw ops agent NVIDIA API üzerinden yanıtlıyor…",
-            busy = true
-        )
-        val encoded = Base64.encodeToString(prompt.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        requestCommand(bridgeCommand(chatId, "--prompt-b64 $encoded"), timeoutMs = RESPONSE_TIMEOUT_MS) { result ->
-            result.onSuccess { response ->
-                val answer = response.optString("response").trim()
-                if (answer.isEmpty()) {
-                    update(status = "ZeroClaw boş yanıt döndürdü.", busy = false)
-                    return@onSuccess
-                }
-                val assistant = AiChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    taskId = taskId,
-                    role = "assistant",
-                    content = answer,
-                    truncated = false,
-                    cursor = ++messageSequence
-                )
-                val completedTasks = snapshot.tasks.map {
-                    if (it.id == taskId) it.copy(
-                        status = "completed",
-                        phase = "complete",
-                        progress = "ZeroClaw yanıtladı",
-                        step = 1,
-                        reply = answer
-                    ) else it
-                }
-                update(
-                    chats = refreshChatMetadata(chatId, prompt, answer, completedTasks.size),
-                    messages = snapshot.messages + assistant,
-                    tasks = completedTasks,
-                    status = "ZeroClaw yanıt verdi.",
-                    busy = false
-                )
+        val prompt=text.trim()
+        if(prompt.isEmpty() || snapshot.busy) return
+        if(prompt.toByteArray(Charsets.UTF_8).size>MAX_PROMPT_BYTES){update(status="Mesaj 10 KB sınırını aşıyor.",busy=false);return}
+        val chatId=snapshot.selectedChatId ?: run { createChat(); return }
+        profile=server ?: profile
+        val taskId=UUID.randomUUID().toString()
+        val userMessage=AiChatMessage(UUID.randomUUID().toString(),taskId,"user",prompt,false,++messageSequence)
+        update(messages=snapshot.messages+userMessage,
+            tasks=snapshot.tasks+AiTask(taskId,prompt,"running","ZeroClaw","ZeroClaw WebSocket yanıtı bekleniyor…",1,null,"",""),
+            selectedTaskId=taskId,taskEvents=emptyList(),checkpoints=emptyList(),
+            status="ZeroClaw WebSocket üzerinden NVIDIA NIM'e bağlanıyor…",busy=true)
+        pendingGatewayTaskId=taskId
+        gatewayStreamingAnswer=StringBuilder()
+        ensureGatewayConnected(chatId){ result ->
+            result.onSuccess {
+                if(gatewayClient?.sendMessage(prompt)!=true){
+                    pendingGatewayTaskId=null
+                    update(status="ZeroClaw WebSocket mesajı gönderilemedi.",busy=false)
+                } else update(status="ZeroClaw görev üzerinde çalışıyor…",busy=true)
             }.onFailure { error ->
-                update(
-                    tasks = snapshot.tasks.filterNot { it.id == taskId },
-                    selectedTaskId = null,
-                    status = friendlyError(error),
-                    busy = false
-                )
+                pendingGatewayTaskId=null
+                update(tasks=snapshot.tasks.filterNot{it.id==taskId},selectedTaskId=null,status=friendlyError(error),busy=false)
             }
         }
     }
@@ -369,62 +327,16 @@ class AiAgentController(
     }
 
     fun refreshBridgeStatus() {
-        if (profile == null) {
-            update(bridgeStatusError = "Önce bir SSH sunucusu seç.")
-            return
-        }
-        update(bridgeStatusBusy = true, bridgeStatusError = null)
-        requestCommand(bridgeStatusCommand(), timeoutMs = 15_000) { result ->
-            result.onSuccess { response ->
-                update(bridgeHealth = parseBridgeHealth(response), bridgeStatusBusy = false, bridgeStatusError = null)
-            }.onFailure { error ->
-                update(bridgeStatusBusy = false, bridgeStatusError = friendlyBridgeHealthError(error))
-            }
-        }
+        update(bridgeHealth=null,bridgeStatusBusy=false,bridgeStatusError=null,bridgeTestSuccess=null,
+            bridgeTestMessage="Eski köprü kaldırılıyor; sohbet Native WebSocket kullanıyor.",
+            status="Native ZeroClaw WebSocket kullanılacak.")
     }
-
     fun testBridgeResponse() {
-        if (profile == null) {
-            update(bridgeTestSuccess = false, bridgeTestMessage = "Önce bir SSH sunucusu seç.")
-            return
-        }
-        if (snapshot.bridgeTestBusy) return
-        val testConversationId = UUID.randomUUID().toString()
-        val testPrompt = "Yalnızca DYSSH-OK yaz."
-        val encoded = Base64.encodeToString(testPrompt.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        update(bridgeTestBusy = true, bridgeTestSuccess = null, bridgeTestMessage = "Uçtan uca yanıt testi çalışıyor…")
-        requestCommand(
-            bridgeCommand(testConversationId, "--prompt-b64 $encoded"),
-            timeoutMs = RESPONSE_TIMEOUT_MS
-        ) { askResult ->
-            val answer = askResult.getOrNull()?.optString("response").orEmpty().trim()
-            val answerOk = askResult.isSuccess && answer.contains("DYSSH-OK", ignoreCase = true)
-            val failure = askResult.exceptionOrNull()?.let(::friendlyBridgeTestError)
-                ?: if (!answerOk) "Model test için beklenen kısa yanıtı vermedi." else null
-            requestCommand(bridgeCommand(testConversationId, "--delete-conversation"), timeoutMs = 15_000) { cleanupResult ->
-                val cleanupOk = cleanupResult.getOrNull()?.optBoolean("ok") == true
-                val succeeded = answerOk && cleanupOk
-                val now = currentTimeLabel()
-                if (answerOk) {
-                    prefs.edit().putString(LAST_BRIDGE_SUCCESS_KEY, now).apply()
-                }
-                val message = when {
-                    !answerOk -> failure ?: "Uçtan uca yanıt testi başarısız oldu."
-                    !cleanupOk -> "Yanıt geldi, ancak geçici test geçmişi silinemedi."
-                    else -> "Yanıt veriyor · test geçmişi silindi."
-                }
-                prefs.edit()
-                    .putBoolean(LAST_BRIDGE_TEST_SUCCESS_KEY, succeeded)
-                    .putString(LAST_BRIDGE_TEST_MESSAGE_KEY, message)
-                    .apply()
-                update(
-                    bridgeTestBusy = false,
-                    bridgeTestSuccess = succeeded,
-                    bridgeTestMessage = message,
-                    bridgeLastSuccessAt = if (answerOk) now else snapshot.bridgeLastSuccessAt
-                )
-                refreshBridgeStatus()
-            }
+        val chatId=snapshot.selectedChatId ?: return
+        update(bridgeTestBusy=true,bridgeTestSuccess=null,bridgeTestMessage="WebSocket bağlantısı deneniyor…")
+        ensureGatewayConnected(chatId){ result ->
+            result.onSuccess { update(bridgeTestBusy=false,bridgeTestSuccess=true,bridgeTestMessage="ZeroClaw WebSocket bağlantısı kuruldu.") }
+                .onFailure { error -> update(bridgeTestBusy=false,bridgeTestSuccess=false,bridgeTestMessage=friendlyError(error)) }
         }
     }
 
@@ -450,37 +362,20 @@ class AiAgentController(
     }
 
     fun loadOlderMessages() {
-        val chatId = snapshot.selectedChatId ?: return
-        val cursor = snapshot.olderMessagesCursor ?: return
-        if (!snapshot.hasOlderMessages || snapshot.historyLoading) return
-        update(historyLoading = true, status = "Eski mesajlar yükleniyor…")
-        requestCommand(
-            bridgeCommand(chatId, "--history --limit $HISTORY_PAGE_SIZE --before $cursor"),
-            timeoutMs = 30_000
-        ) { result ->
-            result.onSuccess { response ->
-                val older = parseHistory(response.optJSONArray("messages"))
-                val merged = older + snapshot.messages
-                val nextCursor = response.optLongOrNull("next_cursor")
-                    ?.takeIf { response.optBoolean("has_more") }
-                val tasks = buildTasks(merged)
-                update(
-                    messages = merged,
-                    tasks = tasks,
-                    selectedTaskId = snapshot.selectedTaskId ?: tasks.lastOrNull()?.id,
-                    hasOlderMessages = nextCursor != null,
-                    olderMessagesCursor = nextCursor,
-                    historyLoading = false,
-                    status = if (nextCursor != null) "Eski mesajlar yüklendi." else "Geçmişin başına ulaşıldı."
-                )
-            }.onFailure { error ->
-                update(historyLoading = false, status = friendlyError(error))
-            }
-        }
+        update(hasOlderMessages=false,olderMessagesCursor=null,historyLoading=false,status="ZeroClaw sohbet geçmişi tek istekte yüklendi.")
     }
 
     fun cancelTask(taskId: String? = null) {
-        update(status = "ZeroClaw yanıtı tamamlandıktan sonra iptal edilebilir.", busy = snapshot.busy)
+        val chatId=snapshot.selectedChatId ?: return
+        ensureGatewayToken { result ->
+            result.onSuccess { token ->
+                gatewayClient?.abortSession(chatId,token){ aborted ->
+                    handler.post { aborted.onSuccess {
+                        update(status="ZeroClaw görevi durdurma isteği gönderildi.",busy=false);pendingGatewayTaskId=null
+                    }.onFailure { error -> update(status=friendlyError(error),busy=snapshot.busy) } }
+                }
+            }.onFailure { error -> update(status=friendlyError(error),busy=snapshot.busy) }
+        }
     }
 
     fun resumeTask(taskId: String? = null) {
@@ -498,42 +393,87 @@ class AiAgentController(
     fun cancel() = cancelTask()
 
     private fun loadConversation(chatId: String, legacyBridge: Boolean = false) {
-        val historyArgs = if (legacyBridge) "--history" else "--history --limit $HISTORY_PAGE_SIZE"
-        requestCommand(bridgeCommand(chatId, historyArgs), timeoutMs = 30_000) { result ->
-            result.onSuccess { response ->
-                val messages = parseHistory(response.optJSONArray("messages"))
-                val tasks = buildTasks(messages)
-                val lastAnswer = messages.lastOrNull { it.role == "assistant" }?.content
-                val nextCursor = response.optLongOrNull("next_cursor")
-                    ?.takeIf { response.optBoolean("has_more") }
-                val chats = snapshot.chats.map {
-                    if (it.id == chatId) it.copy(
-                        lastMessage = lastAnswer,
-                        taskCount = response.optInt("total_messages", messages.size) / 2,
-                        activeTaskCount = 0,
-                        latestTaskStatus = if (tasks.isNotEmpty()) "completed" else null
-                    ) else it
+        gatewayClient?.close();gatewaySocketConnected=false;gatewaySessionId=null
+        update(historyLoading=true,status="ZeroClaw sohbet geçmişi yükleniyor…")
+        ensureGatewayToken { result ->
+            result.onSuccess { token ->
+                gatewayClient?.getMessages(chatId,token){ response ->
+                    handler.post { response.onSuccess { json ->
+                        val messages=parseHistory(json.optJSONArray("messages"));val tasks=buildTasks(messages)
+                        val lastAnswer=messages.lastOrNull{it.role=="assistant"}?.content
+                        val chats=snapshot.chats.map{if(it.id==chatId)it.copy(lastMessage=lastAnswer,taskCount=messages.size/2,activeTaskCount=0,latestTaskStatus=if(tasks.isNotEmpty())"completed" else null)else it}
+                        update(chats=chats,messages=messages,tasks=tasks,selectedTaskId=tasks.lastOrNull()?.id,
+                            taskEvents=emptyList(),checkpoints=emptyList(),hasOlderMessages=false,olderMessagesCursor=null,
+                            historyLoading=false,status="ZeroClaw task hazır · Native WebSocket",busy=false)
+                    }.onFailure{error->update(historyLoading=false,status=friendlyError(error),busy=false)} }
                 }
-                update(
-                    chats = chats,
-                    messages = messages,
-                    tasks = tasks,
-                    selectedTaskId = tasks.lastOrNull()?.id,
-                    taskEvents = emptyList(),
-                    checkpoints = emptyList(),
-                    hasOlderMessages = nextCursor != null,
-                    olderMessagesCursor = nextCursor,
-                    historyLoading = false,
-                    status = if (legacyBridge) "Task hazır · geçmiş sayfalama için VM köprüsünü güncelle." else "ZeroClaw task hazır.",
-                    busy = false
-                )
-            }.onFailure { error ->
-                if (!legacyBridge && isHistoryPagingUnsupported(error)) {
-                    loadConversation(chatId, legacyBridge = true)
-                } else {
-                    update(historyLoading = false, status = friendlyError(error), busy = false)
-                }
+            }.onFailure{error->update(historyLoading=false,status=friendlyError(error),busy=false)}
+        }
+    }
+
+    private fun ensureGatewayToken(completion:(Result<String>)->Unit) {
+        val server=profile ?: run{completion(Result.failure(IOException("Önce bir SSH sunucusu seç.")));return}
+        if(gatewayClient==null || gatewayProfileId!=server.id){
+            gatewayClient?.close();gatewayClient=ZeroClawGatewayClient(secureKeyStorage,server.id)
+            gatewayProfileId=server.id;gatewayToken=null;gatewaySessionId=null;gatewaySocketConnected=false
+        }
+        gatewayClient!!.ensureToken(
+            executeSsh={command,callback->requestCommand(command,timeoutMs=30_000){result->callback(result.map{it.toString()})}},
+            completion={result->handler.post{result.onSuccess{token->gatewayToken=token;completion(Result.success(token))}.onFailure{completion(Result.failure(it))}}}
+        )
+    }
+
+    private fun ensureGatewayConnected(sessionId:String,completion:(Result<String>)->Unit) {
+        if(gatewaySocketConnected && gatewaySessionId==sessionId && !gatewayToken.isNullOrBlank()){completion(Result.success(gatewayToken!!));return}
+        if(gatewayConnecting && gatewaySessionId==sessionId){gatewayConnectCallbacks+=completion;return}
+        gatewayClient?.close();gatewaySocketConnected=false;gatewaySessionId=sessionId;gatewayConnecting=true
+        gatewayConnectCallbacks.clear();gatewayConnectCallbacks+=completion
+        ensureGatewayToken { tokenResult ->
+            tokenResult.onSuccess { token ->
+                val client=gatewayClient
+                if(client==null){finishGatewayConnect(Result.failure(IOException("ZeroClaw istemcisi oluşturulamadı.")));return@onSuccess}
+                client.open(sessionId,token,object:WebSocketListener(){
+                    override fun onOpen(webSocket:WebSocket,response:Response){
+                        client.sendConnectFrame(sessionId)
+                        handler.post{gatewaySocketConnected=true;gatewayConnecting=false;finishGatewayConnect(Result.success(token));update(status="ZeroClaw WebSocket bağlı.")}
+                    }
+                    override fun onMessage(webSocket:WebSocket,text:String){handler.post{handleGatewayFrame(text)}}
+                    override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?){
+                        handler.post{gatewaySocketConnected=false;gatewayConnecting=false;finishGatewayConnect(Result.failure(IOException("ZeroClaw WebSocket bağlantısı başarısız: "+(t.message?:"bilinmeyen hata"),t)));update(status=friendlyError(t),busy=false)}
+                    }
+                    override fun onClosed(webSocket:WebSocket,code:Int,reason:String){
+                        handler.post{gatewaySocketConnected=false;if(gatewaySessionId==sessionId)update(status="ZeroClaw WebSocket bağlantısı kapandı.")}
+                    }
+                })
+            }.onFailure{error->finishGatewayConnect(Result.failure(error))}
+        }
+    }
+
+    private fun finishGatewayConnect(result:Result<String>){
+        val callbacks=gatewayConnectCallbacks.toList();gatewayConnectCallbacks.clear();callbacks.forEach{it(result)}
+    }
+
+    private fun handleGatewayFrame(raw:String){
+        val frame=runCatching{JSONObject(raw)}.getOrNull()?:return
+        when(frame.optString("type")){
+            "session_start","connected"->update(status="ZeroClaw WebSocket hazır.",busy=snapshot.busy)
+            "chunk"->{gatewayStreamingAnswer.append(frame.optString("content"));update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="ZeroClaw yanıtı hazırlanıyor…",reply=gatewayStreamingAnswer.toString())else it})}
+            "thinking"->update(status="ZeroClaw düşünüyor…",busy=true)
+            "tool_call"->{val tool=frame.optString("name").ifBlank{"araç"};update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="Çalışıyor: "+tool)else it})}
+            "tool_result"->{val tool=frame.optString("name").ifBlank{"araç"};update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="Tamamlandı: "+tool)else it})}
+            "message","done"->{
+                val taskId=pendingGatewayTaskId?:return;if(!snapshot.busy)return
+                val answer=frame.optString("full_response").ifBlank{frame.optString("content")}.ifBlank{gatewayStreamingAnswer.toString()}.trim()
+                if(answer.isBlank())return
+                val assistant=AiChatMessage(UUID.randomUUID().toString(),taskId,"assistant",answer,false,++messageSequence)
+                val completed=snapshot.tasks.map{if(it.id==taskId)it.copy(status="completed",phase="complete",progress="ZeroClaw yanıtladı",step=1,reply=answer)else it}
+                val chatId=snapshot.selectedChatId
+                if(chatId!=null)update(chats=refreshChatMetadata(chatId,snapshot.tasks.firstOrNull{it.id==taskId}?.prompt.orEmpty(),answer,completed.size),
+                    messages=snapshot.messages+assistant,tasks=completed,status="ZeroClaw yanıt verdi.",busy=false)
+                pendingGatewayTaskId=null;gatewayStreamingAnswer=StringBuilder()
             }
+            "error"->{update(status=frame.optString("message").ifBlank{"ZeroClaw isteği başarısız oldu."}.take(240),busy=false);pendingGatewayTaskId=null}
+            "aborted"->{update(status="ZeroClaw görevi durduruldu.",busy=false);pendingGatewayTaskId=null}
         }
     }
 
@@ -551,7 +491,7 @@ class AiAgentController(
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val role = item.optString("role")
-            val content = item.optString("text")
+            val content = item.optString("content").ifBlank { item.optString("text") }
             if (role !in setOf("user", "assistant") || content.isBlank()) continue
             if (role == "user") turnId = UUID.randomUUID().toString()
             result += AiChatMessage(
@@ -680,7 +620,7 @@ class AiAgentController(
                 remoteInFlight = false
                 val parsed = result.mapCatching { output ->
                     val response = JSONObject(output.trim())
-                    if (!response.optBoolean("ok")) {
+                    if (response.has("ok") && !response.optBoolean("ok")) {
                         throw IOException(response.optString("error", "ZeroClaw işlemi başarısız oldu."))
                     }
                     response
