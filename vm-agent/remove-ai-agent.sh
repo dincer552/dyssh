@@ -9,6 +9,11 @@ BACKUP="/var/backups/dyssh-ai-agent/$TIMESTAMP"
 [[ "$(id -u)" -ne 0 ]] || { echo "Bu betiği root değil, sudo yetkili SSH kullanıcısıyla çalıştır." >&2; exit 1; }
 command -v sudo >/dev/null
 command -v systemctl >/dev/null
+BRIDGE="$HOME/.zeroclaw/dyssh-zeroclaw-bridge.py"
+[[ -f "$BRIDGE" ]] || { echo "ZeroClaw chat bridge is not installed; keep the legacy service until the updater installs it." >&2; exit 1; }
+systemctl is-active --quiet zeroclaw.service || { echo "zeroclaw.service must be active before removing the legacy service." >&2; exit 1; }
+BRIDGE_HELP="$(/usr/bin/python3 "$BRIDGE" --help 2>&1)"
+grep -q -- "--history" <<<"$BRIDGE_HELP" || { echo "The installed bridge lacks per-chat history support; wait for the next ZeroClaw release." >&2; exit 1; }
 
 if sudo test -f "$UNIT"; then
   sudo install -d -o root -g root -m 700 "$BACKUP"
