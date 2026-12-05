@@ -39,7 +39,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 private val CostBg = Color(0xFFF5F7F5)
-private val CostPanel = CostInk
+private val CostPanel = Color.White
 private val CostGreen = Color(0xFF168A5A)
 private val CostMuted = Color(0xFF69756E)
 private val CostInk = Color(0xFF20252B)
