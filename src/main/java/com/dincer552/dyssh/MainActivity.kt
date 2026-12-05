@@ -548,9 +548,10 @@ private fun AiCommandPanel(
         !bridgeHealth.bridgeFileExists || !bridgeHealth.bridgeRunnable ||
             !bridgeHealth.zeroClawServiceActive || bridgeHealth.updaterLastResult == "error" || bridgeHealth.updaterTimerState != "active"
     )
+    val bridgeUpdatePending = bridgeHealth != null && bridgeHealth.updaterTargetVersion != "unknown" && bridgeHealth.updaterTargetVersion != bridgeHealth.bridgeVersion
     val bridgeHealthColor = when {
         snapshot.bridgeStatusError != null || snapshot.bridgeTestSuccess == false || bridgeComponentsFailed -> Color(0xFFB54747)
-        snapshot.bridgeTestSuccess == true || (snapshot.bridgeLastSuccessAt != null && bridgeHealth != null && !bridgeComponentsFailed) -> AppGreen
+        !bridgeUpdatePending && (snapshot.bridgeTestSuccess == true || (snapshot.bridgeLastSuccessAt != null && bridgeHealth != null)) -> AppGreen
         else -> Color(0xFFE2A646)
     }
     val bridgeHeadline = when {
