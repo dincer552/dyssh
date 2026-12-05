@@ -303,10 +303,12 @@ class AiAgentController(
                     busy = false
                 )
             }.onFailure { error ->
-                val failedTasks = snapshot.tasks.map {
-                    if (it.id == taskId) it.copy(status = "failed", phase = "failed", progress = friendlyError(error)) else it
-                }
-                update(tasks = failedTasks, status = friendlyError(error), busy = false)
+                update(
+                    tasks = snapshot.tasks.filterNot { it.id == taskId },
+                    selectedTaskId = null,
+                    status = friendlyError(error),
+                    busy = false
+                )
             }
         }
     }
