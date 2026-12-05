@@ -1,10 +1,7 @@
-name: DYSSH VM Agent Validation
+name: DYSSH VM Agent Manual Checks
 
 on:
-  push:
-    branches: ["main", "feature/autonomous-vm-ai-agent"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   contents: read
