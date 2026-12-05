@@ -310,7 +310,9 @@ private fun MainScreen(
                 onLoadOlder = { aiController.loadOlderMessages() },
                 onSelectTask = { aiController.selectTask(it) },
                 onCancelTask = { aiController.cancelTask(it) },
-                onResumeTask = { aiController.resumeTask(it) }
+                onResumeTask = { aiController.resumeTask(it) },
+                onRefreshAgentStatus = { aiController.refreshAgentStatus() },
+                onRestartAgent = { aiController.restartAgent() }
             )
 
             Column(
@@ -467,7 +469,9 @@ private fun AiCommandPanel(
     onLoadOlder: () -> Unit,
     onSelectTask: (String) -> Unit,
     onCancelTask: (String) -> Unit,
-    onResumeTask: (String) -> Unit
+    onResumeTask: (String) -> Unit,
+    onRefreshAgentStatus: () -> Unit,
+    onRestartAgent: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -476,6 +480,8 @@ private fun AiCommandPanel(
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var addMenuExpanded by remember { mutableStateOf(false) }
     var taskDetailsExpanded by remember { mutableStateOf(false) }
+    var taskListExpanded by remember { mutableStateOf(true) }
+    var showRestartAgentDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteChatDialog by remember { mutableStateOf(false) }
     var renameText by remember(snapshot.selectedChatId) {
@@ -509,10 +515,20 @@ private fun AiCommandPanel(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("DYSSH AI", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                val runningCount = snapshot.tasks.count { it.status in setOf("running", "resuming") }
+                val queuedCount = snapshot.tasks.count { it.status == "queued" }
                 Text(
-                    if (snapshot.busy) "Görev çalışıyor · ${activeTasks.size} aktif" else "Sohbetler ve VM görevleri",
+                    snapshot.agentRuntimeStatus?.let {
+                        "${it.version} · ${if (it.serviceActive) "Çalışıyor" else it.serviceState}"
+                    } ?: snapshot.agentControlMessage ?: "Agent sürümü yükleniyor…",
+                    color = if (snapshot.agentRuntimeStatus?.serviceActive == true) AppGreen else AppMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1
+                )
+                Text(
+                    "$runningCount çalışıyor · $queuedCount sırada · ${snapshot.tasks.size} görev",
                     color = AppMuted,
-                    fontSize = 14.sp,
+                    fontSize = 11.sp,
                     maxLines = 1
                 )
             }
@@ -602,6 +618,47 @@ private fun AiCommandPanel(
                             }
                         }
                         TextButton(onClick = { expanded = false }) { Text("KAPAT", color = Color(0xFF168A5A)) }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F1F1)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val agent = snapshot.agentRuntimeStatus
+                                Text(
+                                    agent?.version ?: "ZeroClaw sürümü alınamadı",
+                                    color = Color(0xFF20252B),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    if (agent != null) {
+                                        "Servis: ${agent.serviceState} · Entegrasyon v${agent.integrationVersion} · ${agent.sourceCommit.take(7)}"
+                                    } else snapshot.agentControlMessage ?: "VM agent kontrol bilgisi bekleniyor",
+                                    color = Color(0xFF68727D),
+                                    fontSize = 9.sp,
+                                    maxLines = 2
+                                )
+                            }
+                            TextButton(
+                                onClick = onRefreshAgentStatus,
+                                enabled = !snapshot.agentControlBusy,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 3.dp)
+                            ) { Text("YENİLE", fontSize = 9.sp) }
+                            OutlinedButton(
+                                onClick = { showRestartAgentDialog = true },
+                                enabled = !snapshot.agentControlBusy && snapshot.agentRuntimeStatus != null,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                            ) { Text("YENİDEN BAŞLAT", fontSize = 8.sp, maxLines = 1) }
+                        }
                     }
 
                     Card(
@@ -792,44 +849,98 @@ private fun AiCommandPanel(
                         }
                     }
 
-                    if (selectedTask != null) {
+                    if (snapshot.tasks.isNotEmpty()) {
+                        val runningTasks = snapshot.tasks
+                            .filter { it.status in setOf("running", "resuming") }
+                            .sortedBy { it.createdAt }
+                        val queuedTasks = snapshot.tasks
+                            .filter { it.status == "queued" }
+                            .sortedBy { it.createdAt }
+                        val historyTasks = snapshot.tasks
+                            .filterNot { it.status in setOf("running", "resuming", "queued") }
+                            .sortedByDescending { it.createdAt }
+                            .take(5)
+
                         Card(
-                            modifier = Modifier.fillMaxWidth().clickable { taskDetailsExpanded = !taskDetailsExpanded },
+                            modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F1F1)),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Görev ayrıntıları", modifier = Modifier.weight(1f), color = Color(0xFF20252B), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    Text(if (taskDetailsExpanded) "Küçült  ▴" else "Ayrı açılır panel  ▾", color = Color(0xFF626B75), fontSize = 10.sp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable { taskListExpanded = !taskListExpanded },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Görevler · ${snapshot.tasks.size}", modifier = Modifier.weight(1f), color = Color(0xFF20252B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "${runningTasks.size} aktif · ${queuedTasks.size} sırada · ${historyTasks.size} geçmiş",
+                                        color = Color(0xFF68727D),
+                                        fontSize = 9.sp
+                                    )
+                                    Text(if (taskListExpanded) " ▴" else " ▾", color = Color(0xFF626B75), fontSize = 11.sp)
                                 }
-                                Text(
-                                    "${taskStatusLabel(selectedTask)} · ${selectedTask.progress.ifBlank { selectedTask.prompt }}",
-                                    color = Color(0xFF48515B),
-                                    fontSize = 10.sp,
-                                    maxLines = if (taskDetailsExpanded) 4 else 2
-                                )
-                                if (taskDetailsExpanded) {
-                                    snapshot.taskEvents.takeLast(8).forEach { event ->
-                                        Text("• ${event.message}", color = Color(0xFF48515B), fontSize = 10.sp)
+                                if (taskListExpanded) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 138.dp).verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (runningTasks.isNotEmpty()) {
+                                            Text("ÇALIŞAN", color = Color(0xFF2366A5), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                            runningTasks.forEach { task ->
+                                                TaskListRow(task, selected = task.id == snapshot.selectedTaskId, onClick = { onSelectTask(task.id) })
+                                            }
+                                        }
+                                        if (queuedTasks.isNotEmpty()) {
+                                            Text("SIRADAKİLER", color = Color(0xFF9A6A1C), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                            queuedTasks.forEachIndexed { index, task ->
+                                                TaskListRow(task, selected = task.id == snapshot.selectedTaskId, queuePosition = index + 1, onClick = { onSelectTask(task.id) })
+                                            }
+                                        }
+                                        if (historyTasks.isNotEmpty()) {
+                                            Text("SON GEÇMİŞ", color = Color(0xFF68727D), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                            historyTasks.forEach { task ->
+                                                TaskListRow(task, selected = task.id == snapshot.selectedTaskId, onClick = { onSelectTask(task.id) })
+                                            }
+                                        }
                                     }
-                                    snapshot.checkpoints.takeLast(4).forEach { checkpoint ->
-                                        Text("✓ ${checkpoint.summary}", color = Color(0xFF48515B), fontSize = 10.sp)
+                                }
+                                if (selectedTask != null) {
+                                    androidx.compose.material3.HorizontalDivider(color = Color(0xFFDDE1E5), thickness = 0.7.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clickable { taskDetailsExpanded = !taskDetailsExpanded },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Seçili görev: ${taskStatusLabel(selectedTask)}", modifier = Modifier.weight(1f), color = Color(0xFF20252B), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(if (taskDetailsExpanded) "Ayrıntıyı gizle ▴" else "Ayrıntı ▾", color = Color(0xFF626B75), fontSize = 9.sp)
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (selectedTask.status in setOf("queued", "running", "resuming")) {
-                                            OutlinedButton(
-                                                onClick = { onCancelTask(selectedTask.id) },
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) { Text("DURDUR", fontSize = 9.sp) }
-                                        } else if (selectedTask.status in setOf("failed", "cancelled")) {
-                                            OutlinedButton(
-                                                onClick = { onResumeTask(selectedTask.id) },
-                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) { Text("CHECKPOINT'TEN DEVAM", fontSize = 9.sp) }
+                                    Text(
+                                        selectedTask.progress.ifBlank { selectedTask.prompt },
+                                        color = Color(0xFF48515B),
+                                        fontSize = 9.sp,
+                                        maxLines = if (taskDetailsExpanded) 3 else 1
+                                    )
+                                    if (taskDetailsExpanded) {
+                                        snapshot.taskEvents.takeLast(8).forEach { event ->
+                                            Text("• ${event.message}", color = Color(0xFF48515B), fontSize = 9.sp)
+                                        }
+                                        snapshot.checkpoints.takeLast(4).forEach { checkpoint ->
+                                            Text("✓ ${checkpoint.summary}", color = Color(0xFF48515B), fontSize = 9.sp)
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (selectedTask.status in setOf("queued", "running", "resuming")) {
+                                                OutlinedButton(
+                                                    onClick = { onCancelTask(selectedTask.id) },
+                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                ) { Text("DURDUR", fontSize = 9.sp) }
+                                            } else if (selectedTask.status in setOf("failed", "cancelled")) {
+                                                OutlinedButton(
+                                                    onClick = { onResumeTask(selectedTask.id) },
+                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                ) { Text("CHECKPOINT'TEN DEVAM", fontSize = 9.sp) }
+                                            }
                                         }
                                     }
                                 }
@@ -929,6 +1040,26 @@ private fun AiCommandPanel(
             containerColor = Color.White
         )
     }
+    if (showRestartAgentDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestartAgentDialog = false },
+            title = { Text("ZeroClaw yeniden başlatılsın mı?") },
+            text = {
+                Text("Çalışan agent servisi yeniden başlatılacak. Devam eden model çağrıları kesilebilir; görevlerin durumu için işlemden sonra VM kontrolü yapılacak.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRestartAgentDialog = false
+                        onRestartAgent()
+                    },
+                    enabled = !snapshot.agentControlBusy
+                ) { Text("YENİDEN BAŞLAT", color = Color(0xFFCC5555)) }
+            },
+            dismissButton = { TextButton(onClick = { showRestartAgentDialog = false }) { Text("İPTAL") } },
+            containerColor = Color.White
+        )
+    }
     if (showDeleteChatDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteChatDialog = false },
@@ -947,29 +1078,87 @@ private fun AiCommandPanel(
 }
 
 private fun taskBadgeLabel(task: AiTask): String = when (task.status) {
-    "queued", "running", "resuming" -> "Çalışıyor"
+    "queued" -> "Sırada"
+    "running" -> "Çalışıyor"
+    "resuming" -> "Devam ediyor"
     "completed" -> "Tamamlandı"
     "failed" -> "Hata"
     "cancelled" -> "Durduruldu"
+    "lost" -> "Kesildi"
     else -> "Durum bilinmiyor"
 }
 
 private fun taskStatusLabel(task: AiTask): String = when (task.status) {
-    "queued" -> "BEKLİYOR"
+    "queued" -> "SIRADA"
     "running" -> "ÇALIŞIYOR · ${task.step}"
     "resuming" -> "DEVAM EDİYOR"
     "completed" -> "TAMAMLANDI"
     "failed" -> "HATA"
-    "cancelled" -> "DURDURULDU"
+    "cancelled" -> "İPTAL"
+    "lost" -> "KESİLDİ"
     else -> task.status.uppercase()
 }
 
 private fun taskStatusColor(status: String): Color = when (status) {
     "completed" -> AppGreen
-    "failed" -> Color(0xFFFF8A80)
+    "failed", "lost" -> Color(0xFFFF8A80)
     "cancelled" -> AppMuted
+    "running", "resuming" -> Color(0xFF6BA8E8)
     else -> Color(0xFFFFC56D)
 }
+
+@Composable
+private fun TaskListRow(
+    task: AiTask,
+    selected: Boolean,
+    queuePosition: Int? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .background(
+                if (selected) Color(0xFFE3F0E8) else Color.Transparent,
+                RoundedCornerShape(7.dp)
+            )
+            .padding(horizontal = 7.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (queuePosition != null) {
+            Text("$queuePosition.", color = Color(0xFF9A6A1C), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                task.prompt.ifBlank { task.id }.take(90),
+                color = Color(0xFF20252B),
+                fontSize = 9.sp,
+                maxLines = 1
+            )
+            Text(
+                task.progress.ifBlank { task.phase.ifBlank { task.createdAt } }.take(100),
+                color = Color(0xFF68727D),
+                fontSize = 8.sp,
+                maxLines = 1
+            )
+        }
+        Text(
+            taskBadgeLabel(task),
+            color = when (task.status) {
+                "completed" -> Color(0xFF168255)
+                "failed", "lost" -> Color(0xFFB43C3C)
+                "cancelled" -> Color(0xFF626B75)
+                "queued" -> Color(0xFF9A6A1C)
+                else -> Color(0xFF2366A5)
+            },
+            fontSize = 8.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
 
 @Composable
 private fun ProfileEditor(
