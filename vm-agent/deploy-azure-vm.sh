@@ -1,45 +1,27 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Run as the DYSSH SSH login user (normally azureuser), never as root.
 REPO_DIR="${DYSSH_REPO_DIR:-$HOME/.zeroclaw/agents/ops/workspace/dyssh}"
-PUBLIC_REPO="https://github.com/dincer552/zeroclawdyssh"
+PUBLIC_REPO="https://raw.githubusercontent.com/dincer552/zeroclawdyssh"
 PUBLIC_REF="main"
 
-fail() { echo "HATA: $*" >&2; exit 1; }
+fail(){ echo "HATA: $*" >&2; exit 1; }
+[[ "$(id -u)" -ne 0 ]] || fail "Run as the DYSSH SSH user, not root."
+command -v git >/dev/null || fail "git is required."
+command -v sudo >/dev/null || fail "sudo is required."
+[[ -d "$REPO_DIR/.git" ]] || fail "DYSSH Git checkout not found: $REPO_DIR"
+[[ -z "$(git -C "$REPO_DIR" status --porcelain)" ]] || fail "DYSSH checkout is not clean."
 
-[[ "$(id -u)" -ne 0 ]] || fail "Bu betiği root olarak değil, DYSSH SSH kullanıcısıyla çalıştır."
-command -v git >/dev/null 2>&1 || fail "git bulunamadı."
-command -v sudo >/dev/null 2>&1 || fail "sudo bulunamadı."
-[[ -d "$REPO_DIR/.git" ]] || fail "DYSSH Git checkout bulunamadı: $REPO_DIR"
-[[ "$(git -C "$REPO_DIR" branch --show-current)" == "main" ]] || fail "Mevcut checkout main branch değil; otomatik branch değiştirmiyorum."
-[[ -z "$(git -C "$REPO_DIR" status --porcelain)" ]] || fail "DYSSH checkout temiz değil. Yerel değişiklikleri korumak için dağıtımı durdurdum."
+echo "[1/3] Retired A2A bridge and updater are being removed..."
+curl -fsSL "$PUBLIC_REPO/$PUBLIC_REF/scripts/migrate-native-websocket.sh" | bash
 
-echo "[1/5] DYSSH main güncelleniyor..."
-git -C "$REPO_DIR" fetch origin main
-git -C "$REPO_DIR" pull --ff-only origin main
-SOURCE_COMMIT="$(git -C "$REPO_DIR" rev-parse HEAD)"
-echo "DYSSH source commit: $SOURCE_COMMIT"
+echo "[2/3] Installing ZeroClaw status/restart control..."
+curl -fsSL "$PUBLIC_REPO/main/scripts/install-agent-controls.sh" | bash
 
-echo "[2/5] Eski DYSSH AI Agent servisi kaldırılıyor; verileri korunuyor..."
-bash "$REPO_DIR/vm-agent/remove-ai-agent.sh"
-
-echo "[3/5] ZeroClaw görev orkestrasyonu uygulanıyor..."
-curl -fsSL "$PUBLIC_REPO/$PUBLIC_REF/scripts/apply-task-orchestration.sh" | bash
-
-echo "[4/5] ZeroClaw durumu ve yeniden başlatma kontrolü kuruluyor..."
-curl -fsSL "$PUBLIC_REPO/$PUBLIC_REF/scripts/install-agent-controls.sh" | bash
-
-echo "[5/5] Son durum doğrulanıyor..."
+echo "[3/3] Verifying ZeroClaw..."
 /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py status | python3 -m json.tool
-systemctl is-active --quiet zeroclaw.service || fail "zeroclaw.service aktif değil."
-if systemctl is-active --quiet dyssh-ai-agent.service; then
-  fail "dyssh-ai-agent.service hâlâ aktif."
-fi
+systemctl is-active --quiet zeroclaw.service || fail "zeroclaw.service is not active."
 
 echo
-echo "DYSSH ZeroClaw dağıtımı tamamlandı."
-echo "DYSSH source commit: $SOURCE_COMMIT"
-echo "ZeroClaw service: $(systemctl is-active zeroclaw.service)"
-echo "DYSSH AI Agent service: kaldırıldı; veritabanı ve yapılandırma korundu."
-echo "Android uygulamasının ZeroClaw köprü sürümünü kullanması gerekir."
+echo "Native ZeroClaw WebSocket VM migration completed."
+echo "The old dyssh-ai-agent.service was not modified."

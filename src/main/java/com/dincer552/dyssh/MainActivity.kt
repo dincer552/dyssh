@@ -316,8 +316,8 @@ private fun MainScreen(
                 onCancelTask = { aiController.cancelTask(it) },
                 onResumeTask = { aiController.resumeTask(it) },
                 onRefreshAgentStatus = { aiController.refreshAgentStatus() },
-                onRefreshBridgeStatus = { aiController.refreshBridgeStatus() },
-                onTestBridgeResponse = { aiController.testBridgeResponse() },
+                onRefreshGatewayStatus = { aiController.refreshGatewayStatus() },
+                onTestGatewayConnection = { aiController.testGatewayConnection() },
                 onRestartAgent = { aiController.restartAgent() }
             )
 
@@ -465,7 +465,7 @@ private fun AiCommandPanel(
  profile:SshServerProfile?, snapshot:AiAgentController.Snapshot, answerFontSize:Float, onAnswerFontSizeChange:(Float)->Unit,
  onSend:(SshServerProfile?,String)->Unit, onCreateChat:()->Unit, onSelectChat:(String)->Unit, onRenameChat:(String)->Unit,
  onDeleteChat:()->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit, onSelectTask:(String)->Unit,
- onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshBridgeStatus:()->Unit, onTestBridgeResponse:()->Unit, onRestartAgent:()->Unit
+ onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshGatewayStatus:()->Unit, onTestGatewayConnection:()->Unit, onRestartAgent:()->Unit
 ) {
  val context=LocalContext.current
  val wideLayout=context.resources.configuration.screenWidthDp>=840
@@ -496,7 +496,7 @@ private fun AiCommandPanel(
    Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(13.dp)){Text("✦",Modifier.padding(horizontal=12.dp,vertical=8.dp),color=AppGreen,fontSize=20.sp)}
    Column(Modifier.weight(1f)) {
     Text("Zero AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
-    Text(snapshot.bridgeHealth?.let { "Köprü ${it.bridgeVersion} · ZeroClaw ${it.zeroClawServiceState}" } ?: "Köprü durumu bekleniyor",color=AppMuted,fontSize=11.sp,maxLines=2)
+    Text("Native ZeroClaw WebSocket · NVIDIA",color=AppMuted,fontSize=11.sp,maxLines=2)
    }
    Button(onClick={expanded=true},enabled=profile!=null,shape=RoundedCornerShape(12.dp)){Text("Tasklar")}
   }
@@ -513,7 +513,7 @@ private fun AiCommandPanel(
        DropdownMenuItem(text={Text("Task adını değiştir")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
        DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
-       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshBridgeStatus();onRefresh();menuOpen=false})
+       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshGatewayStatus();onRefresh();menuOpen=false})
        DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
       }
      }
@@ -543,67 +543,21 @@ private fun AiCommandPanel(
     }
      }
 
-    val bridgeHealth = snapshot.bridgeHealth
-    val bridgeComponentsFailed = bridgeHealth != null && (
-        !bridgeHealth.bridgeFileExists || !bridgeHealth.bridgeRunnable ||
-            !bridgeHealth.zeroClawServiceActive || bridgeHealth.updaterLastResult == "error" || bridgeHealth.updaterTimerState != "active"
-    )
-    val bridgeUpdatePending = bridgeHealth != null && bridgeHealth.updaterTargetVersion != "unknown" && bridgeHealth.updaterTargetVersion != bridgeHealth.bridgeVersion
-    val bridgeHealthColor = when {
-        snapshot.bridgeStatusError != null || snapshot.bridgeTestSuccess == false || bridgeComponentsFailed -> Color(0xFFB54747)
-        !bridgeUpdatePending && (snapshot.bridgeTestSuccess == true || (snapshot.bridgeLastSuccessAt != null && bridgeHealth != null)) -> AppGreen
-        else -> Color(0xFFE2A646)
-    }
-    val bridgeHeadline = when {
-        snapshot.bridgeStatusError != null -> "Köprü durumu alınamadı"
-        bridgeHealth == null -> if(snapshot.bridgeStatusBusy) "Köprü durumu sorgulanıyor…" else "Köprü durumu bekleniyor"
-        !bridgeHealth.bridgeFileExists -> "Köprü dosyası eksik"
-        !bridgeHealth.bridgeRunnable -> "Köprü çalıştırılamıyor"
-        !bridgeHealth.zeroClawServiceActive -> "ZeroClaw servisi kapalı"
-        bridgeHealth.updaterLastResult == "error" -> "Updater hatası · ${bridgeHealth.updaterErrorSummary}"
-        bridgeHealth.updaterTimerState != "active" -> "Updater zamanlayıcısı çalışmıyor"
-        bridgeHealth.updaterTargetVersion != "unknown" && bridgeHealth.updaterTargetVersion != bridgeHealth.bridgeVersion -> "Köprü güncellemesi bekliyor"
-        snapshot.bridgeTestSuccess == true -> "Yanıt veriyor"
-        snapshot.bridgeTestSuccess == false -> "Yanıt testi başarısız"
-        snapshot.bridgeLastSuccessAt != null -> "Son test başarılı"
-        else -> "Hazır · yanıt testi yapılmadı"
-    }
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-       Box(Modifier.size(9.dp).background(bridgeHealthColor,RoundedCornerShape(50)))
-       Text(bridgeHeadline,Modifier.weight(1f),color=Ink,fontSize=11.sp,fontWeight=FontWeight.SemiBold,maxLines=2)
-       TextButton(onClick=onRefreshBridgeStatus,enabled=!snapshot.bridgeStatusBusy){Text(if(snapshot.bridgeStatusBusy) "…" else "Yenile",fontSize=10.sp)}
+       Box(Modifier.size(9.dp).background(AppGreen,RoundedCornerShape(50)))
+       Text("Native ZeroClaw WebSocket",Modifier.weight(1f),color=Ink,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+       TextButton(onClick=onRefreshAgentStatus,enabled=!snapshot.agentControlBusy){Text("VM durumu",fontSize=10.sp)}
       }
-      Text(
-       "Köprü ${bridgeHealth?.bridgeVersion ?: "—"} · ${if(bridgeHealth?.let { it.bridgeFileExists && it.bridgeRunnable } == true) "çalışır" else "dosya/çalıştırma kontrolü bekleniyor"}",
-       color=AppMuted,fontSize=9.sp,maxLines=2
-      )
-      Text(
-       "Updater ${bridgeHealth?.updaterTimerState ?: "bilinmiyor"} · sonuç ${bridgeHealth?.updaterLastResult ?: "bilinmiyor"} · hedef ${bridgeHealth?.updaterTargetVersion ?: "—"}",
-       color=AppMuted,fontSize=9.sp,maxLines=2
-      )
-      Text(
-       "ZeroClaw ${bridgeHealth?.zeroClawServiceState ?: snapshot.agentRuntimeStatus?.zeroClawServiceState ?: "bilinmiyor"} · son kontrol ${bridgeHealth?.updaterLastCheck ?: "yok"}",
-       color=AppMuted,fontSize=9.sp,maxLines=2
-      )
-      if(bridgeHealth?.updaterLastResult == "error" && bridgeHealth.updaterErrorSummary.isNotBlank()) {
-       Text("Updater: ${bridgeHealth.updaterErrorSummary}",color=Color(0xFFB54747),fontSize=9.sp,maxLines=2)
-      }
-      snapshot.bridgeStatusError?.let { Text(it,color=Color(0xFFB54747),fontSize=9.sp,maxLines=2) }
-      snapshot.bridgeTestMessage?.let { Text(it,color=if(snapshot.bridgeTestSuccess == true) AppGreen else if(snapshot.bridgeTestSuccess == false) Color(0xFFB54747) else AppMuted,fontSize=9.sp,maxLines=2) }
-      Text(
-       "Son başarılı yanıt testi: ${snapshot.bridgeLastSuccessAt ?: "henüz yok"} · son durum kontrolü: ${bridgeHealth?.checkedAt ?: "henüz yok"}",
-       color=AppMuted,fontSize=8.sp,maxLines=2
-      )
-      Text("Yanıt testi kısa bir model isteği gönderir; yalnızca bu düğmeye basınca çalışır.",color=AppMuted,fontSize=8.sp,maxLines=2)
+      Text("zeroclaw.dinceryuksek.com · SSH ile güvenli ilk eşleştirme · Token Android Keystore'da",color=AppMuted,fontSize=9.sp,maxLines=2)
+      snapshot.gatewayTestMessage?.let { Text(it,color=if(snapshot.gatewayTestSuccess==false)Color(0xFFB54747)else AppMuted,fontSize=9.sp,maxLines=2) }
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-       TextButton(onClick=onTestBridgeResponse,enabled=profile!=null&&!snapshot.bridgeTestBusy) {
-        if(snapshot.bridgeTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen)
-        else Text("Yanıtı test et",fontSize=10.sp)
+       TextButton(onClick=onTestGatewayConnection,enabled=profile!=null&&!snapshot.gatewayTestBusy) {
+        if(snapshot.gatewayTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen)
+        else Text("Bağlantıyı test et",fontSize=10.sp)
        }
-       TextButton(onClick=onRefreshAgentStatus,enabled=!snapshot.agentControlBusy){Text("ZeroClaw yenile",fontSize=10.sp)}
-       TextButton(onClick={restartOpen=true},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true){Text("⋮",color=Ink,fontSize=17.sp)}
+       TextButton(onClick={restartOpen=true},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true){Text("ZeroClaw yeniden başlat",fontSize=10.sp)}
       }
      }
     }
