@@ -69,8 +69,8 @@ class ZeroClawGatewayClient(
                                 }
                                 val paired = runCatching { JSONObject(it.body?.string().orEmpty()) }.getOrNull()
                                 val token = paired?.optString("token")?.takeIf { value -> value.isNotBlank() }
-                                if (paired?.optBoolean("paired") != true || paired.optBoolean("persisted") != true ||
-                                    token == null || !secureStorage.storeGatewayToken(profileId, token)) {
+                                val pairingPersisted = paired != null && paired.optBoolean("paired") && paired.optBoolean("persisted")
+                                if (!pairingPersisted || token == null || !secureStorage.storeGatewayToken(profileId, token)) {
                                     completion(Result.failure(IOException("ZeroClaw tokenı Android Keystore ile kaydedilemedi.")))
                                     return
                                 }
