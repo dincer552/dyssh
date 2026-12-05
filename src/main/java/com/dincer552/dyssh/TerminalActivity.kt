@@ -85,7 +85,7 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
         }
 
         val liveMetricsBar = ComposeView(this).apply {
-            setContent { VmMiniStatusBar(profile = profile) }
+            setContent { VmMiniStatusBar(profile = profile, dark = true) }
         }
         root.addView(liveMetricsBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28)))
 
