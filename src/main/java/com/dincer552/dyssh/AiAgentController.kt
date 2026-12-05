@@ -578,7 +578,11 @@ class AiAgentController(
         remoteInFlight = true
         activeManager.executeCommand(
             request.command,
-            timeoutMs = if (request.command.endsWith(" restart")) 60_000 else 30_000,
+            timeoutMs = if (
+                request.command.endsWith(" restart") ||
+                request.command.endsWith(" restart-dyssh-agent") ||
+                request.command.endsWith(" restart-zeroclaw")
+            ) 60_000 else 30_000,
             maxOutputBytes = 262_144
         ) { result ->
             handler.post {
