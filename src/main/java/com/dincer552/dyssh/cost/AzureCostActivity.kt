@@ -39,9 +39,10 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 private val CostBg = Color(0xFFF5F7F5)
-private val CostPanel = Color.White
+private val CostPanel = CostInk
 private val CostGreen = Color(0xFF168A5A)
 private val CostMuted = Color(0xFF69756E)
+private val CostInk = Color(0xFF20252B)
 internal const val DYSSH_AZURE_CLIENT_ID = "821c50df-c62c-430e-8691-10d0f005d2b6"
 
 private data class AzureAccount(
@@ -163,13 +164,13 @@ private fun CostScreen() {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column { Text("AZURE MALİYETİ", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold); Text("Seçilen VM ve bağlı kaynakları", color = CostMuted, fontSize = 11.sp) }
+            Column { Text("AZURE MALİYETİ", color = CostInk, fontSize = 19.sp, fontWeight = FontWeight.Bold); Text("Seçilen VM ve bağlı kaynakları", color = CostMuted, fontSize = 11.sp) }
             TextButton(onClick = { editing = null; showEditor = true }) { Text("+ HESAP") }
         }
         accounts.forEach { a ->
             Card(colors = CardDefaults.cardColors(containerColor = if (a.id == selectedId) Color(0xFFE5F4EC) else CostPanel)) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) { Text(a.name, color = Color.White); Text(a.vmName + " • " + a.subscription.take(8), color = CostMuted, fontSize = 10.sp) }
+                    Column(Modifier.weight(1f)) { Text(a.name, color = CostInk); Text(a.vmName + " • " + a.subscription.take(8), color = CostMuted, fontSize = 10.sp) }
                     TextButton(onClick = { selectedId = a.id; result = null; error = null }) { Text(if (a.id == selectedId) "SEÇİLİ" else "SEÇ") }
                     TextButton(onClick = { editing = a; showEditor = true }) { Text("DÜZENLE") }
                 }
@@ -182,7 +183,7 @@ private fun CostScreen() {
         selected?.let { a ->
             Card(colors = CardDefaults.cardColors(containerColor = CostPanel)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(status, color = Color.White, fontSize = 12.sp)
+                    Text(status, color = CostInk, fontSize = 12.sp)
                     val accountLabel = a.msalUsername
                         .takeUnless { it.isBlank() || it.equals("Missing from the token response", ignoreCase = true) }
                     Text(
@@ -224,7 +225,7 @@ private fun CostScreen() {
                         d.monthlyCosts.forEach { monthly ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(monthly.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("tr", "TR"))), color = if (monthly.month == activeMonth?.month) CostGreen else CostMuted, fontSize = 11.sp)
-                                Text(money(monthly.amount, d.currency), color = if (monthly.month == activeMonth?.month) CostGreen else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(money(monthly.amount, d.currency), color = if (monthly.month == activeMonth?.month) CostGreen else CostInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Text("Tutarlar seçtiğin VM ve eklediğin kaynakların Azure maliyet kayıtlarıdır. İçinde bulunulan ayın tutarı ay sonuna kadar değişebilir. Faturaya yansıyan kesin borç, vergi ve ödeme düzeltmeleri nedeniyle farklı olabilir.", color = CostMuted, fontSize = 10.sp)
