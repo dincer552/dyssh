@@ -92,7 +92,7 @@ The Gateway stays bound to `127.0.0.1:42617`; the existing Cloudflare Tunnel pub
 After installing the native-WebSocket APK and confirming that a message receives a reply, run the one-time VM migration from `dincer552/zeroclawdyssh`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dincer552/zeroclawdyssh/cleanup/remove-legacy-bridge/scripts/migrate-native-websocket.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dincer552/zeroclawdyssh/main/scripts/migrate-native-websocket.sh | bash
 ```
 
 It disables A2A, removes the Python bridge and old bridge updater, and preserves ZeroClaw, NVIDIA configuration, memory, workspace, SQLite sessions and agent prompts. The older `dyssh-ai-agent.service` is a separate legacy worker and is not removed by this migration.
