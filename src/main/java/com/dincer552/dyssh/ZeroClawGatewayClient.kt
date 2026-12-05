@@ -21,7 +21,7 @@ class ZeroClawGatewayClient(
     companion object {
         const val BASE_URL = "https://zeroclaw.dinceryuksek.com"
         private val JSON = "application/json; charset=utf-8".toMediaType()
-        private const val PAIR_COMMAND = "\$HOME/.cargo/bin/zeroclaw gateway get-paircode --json"
+        private const val PAIR_COMMAND = "\$HOME/.cargo/bin/zeroclaw gateway get-paircode --new --json"
     }
 
     private val http = OkHttpClient.Builder()
