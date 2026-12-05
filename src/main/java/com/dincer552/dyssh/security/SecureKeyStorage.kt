@@ -140,6 +140,22 @@ class SecureKeyStorage(private val context: Context) {
     fun deletePrivateKey(profileId: String) =
         !file(profileKeyFile(profileId)).exists() || file(profileKeyFile(profileId)).delete()
 
+    private fun gatewayTokenFile(profileId: String): String {
+        require(profileId.matches(Regex("[a-fA-F0-9-]{36}"))) { "Invalid profile identifier" }
+        return "gateway-$profileId.token.enc"
+    }
+
+    fun storeGatewayToken(profileId: String, token: String): Boolean =
+        store(gatewayTokenFile(profileId), token.toByteArray(Charsets.UTF_8))
+
+    fun loadGatewayToken(profileId: String): String? =
+        load(gatewayTokenFile(profileId))?.let { bytes ->
+            try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) }
+        }
+
+    fun deleteGatewayToken(profileId: String): Boolean =
+        !file(gatewayTokenFile(profileId)).exists() || file(gatewayTokenFile(profileId)).delete()
+
     fun storeEncryptedProfileData(bytes: ByteArray): Boolean = try {
         store("profiles.enc", bytes)
     } finally {
