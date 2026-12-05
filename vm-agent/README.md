@@ -15,7 +15,7 @@ Kaldırma betiği systemd servisini durdurup birim dosyasını kaldırır. Geri 
 - `/var/lib/dyssh-ai/` (SQLite sohbet, görev ve checkpoint verileri)
 - eski JSON görev dosyaları
 
-Yeni Android sürümünün ZeroClaw üzerinden yanıt verdiği doğrulandıktan sonra, VM’de şu komutla eski servisi kapatıp kaldır:
+Eski SQLite geçmişi arşiv olarak korunur; mevcut görev ve sohbet kayıtları yeni ZeroClaw sohbet listesine otomatik taşınmaz. Yeni Android sürümünün ZeroClaw üzerinden yanıt verdiği doğrulandıktan sonra, VM’de şu komutla eski servisi kapatıp kaldır:
 
 ```bash
 bash ~/.zeroclaw/agents/ops/workspace/dyssh/vm-agent/remove-ai-agent.sh
