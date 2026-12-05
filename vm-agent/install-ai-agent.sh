@@ -259,11 +259,10 @@ AGENT_SHA256="$(sha256sum "$APP_DIR/agent.py" | awk '{print $1}')"
 STORE_SHA256="$(sha256sum "$APP_DIR/store.py" | awk '{print $1}')"
 GITHUB_SHA256="$(sha256sum "$APP_DIR/github_app.py" | awk '{print $1}')"
 install -d -m 755 "$MANIFEST_DIR"
-python3 - "$MANIFEST" "$AGENT_VERSION" "$REF" "$AGENT_SHA256" "$STORE_SHA256" "$GITHUB_SHA256" <<'PY'
+python3 - "$MANIFEST" "$AGENT_VERSION" "$REF" "$AGENT_SHA256" "$STORE_SHA256" "$GITHUB_SHA256" "$SOURCE_COMMIT" <<'PY'
 import json, os, sys, tempfile, time
 from pathlib import Path
-path, version, source_ref, agent_sha, store_sha, github_sha = sys.argv[1:]
-source_commit = os.environ.get("DYSSH_AI_SOURCE_COMMIT", "unknown")
+path, version, source_ref, agent_sha, store_sha, github_sha, source_commit = sys.argv[1:]
 target = Path(path)
 payload = {
     "agent_version": version,
