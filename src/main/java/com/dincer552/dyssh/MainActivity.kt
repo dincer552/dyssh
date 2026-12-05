@@ -642,7 +642,7 @@ private fun AiCommandPanel(
                                 )
                                 Text(
                                     if (agent != null) {
-                                        "Servis: ${agent.dysshAgentServiceState} · ${agent.dysshAgentServiceEnabled} · SHA ${agent.dysshAgentFingerprint.take(8)}"
+                                        "Servis: ${agent.dysshAgentServiceState} · commit ${agent.dysshAgentSourceCommit.take(7)} · SHA ${agent.dysshAgentFingerprint.take(8)}"
                                     } else snapshot.agentControlMessage ?: "DYSSH agent durumu bekleniyor",
                                     color = Color(0xFF68727D),
                                     fontSize = 9.sp,
