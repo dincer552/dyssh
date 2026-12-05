@@ -244,6 +244,8 @@ Environment=DYSSH_AI_DATA=$DATA_DIR
 Environment=DYSSH_AI_DATABASE=$DATA_DIR/state.sqlite3
 Environment=DYSSH_AI_CONFIG=$CONFIG_DIR/agent.env
 Environment=DYSSH_AI_COMMAND_TIMEOUT=240
+Environment=DYSSH_AI_MAX_CONCURRENT_TASKS=2
+Environment=DYSSH_AI_COMMAND_QUEUE_TIMEOUT=30
 ExecStart=/usr/bin/python3 $APP_DIR/agent.py
 Restart=always
 RestartSec=3
