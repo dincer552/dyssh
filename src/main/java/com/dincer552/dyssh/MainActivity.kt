@@ -946,19 +946,7 @@ private fun AiCommandPanel(
                                         snapshot.checkpoints.takeLast(4).forEach { checkpoint ->
                                             Text("✓ ${checkpoint.summary}", color = Color(0xFF48515B), fontSize = 9.sp)
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            if (selectedTask.status in setOf("queued", "running", "resuming")) {
-                                                OutlinedButton(
-                                                    onClick = { onCancelTask(selectedTask.id) },
-                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                                ) { Text("DURDUR", fontSize = 9.sp) }
-                                            } else if (selectedTask.status in setOf("failed", "cancelled")) {
-                                                OutlinedButton(
-                                                    onClick = { onResumeTask(selectedTask.id) },
-                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                                ) { Text("CHECKPOINT'TEN DEVAM", fontSize = 9.sp) }
-                                            }
-                                        }
+                                        Text("Bu sohbet yanıtı ZeroClaw tarafından üretildi.", color = Color(0xFF68727D), fontSize = 9.sp)
                                     }
                                 }
                             }
