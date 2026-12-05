@@ -15,7 +15,7 @@ Cloudflare publishes the existing VM tunnel hostname `zeroclaw.dinceryuk.com` to
 After installing the native-WebSocket APK and confirming that a message receives a reply, run the one-time migration from the `dincer552/zeroclawdyssh` repository:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dincer552/zeroclawdyssh/cleanup/remove-legacy-bridge/scripts/migrate-native-websocket.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dincer552/zeroclawdyssh/main/scripts/migrate-native-websocket.sh | bash
 ```
 
 This disables A2A, removes the old Python bridge and its old pairing/history state, and removes the 60-second bridge updater. It preserves the ZeroClaw service, NVIDIA configuration/API keys, memory, workspace, SQLite session history, and ops/worker prompts. No backup is created.
