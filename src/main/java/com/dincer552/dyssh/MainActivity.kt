@@ -546,7 +546,7 @@ private fun AiCommandPanel(
     val bridgeHealth = snapshot.bridgeHealth
     val bridgeComponentsFailed = bridgeHealth != null && (
         !bridgeHealth.bridgeFileExists || !bridgeHealth.bridgeRunnable ||
-            !bridgeHealth.zeroClawServiceActive || bridgeHealth.updaterLastResult == "error"
+            !bridgeHealth.zeroClawServiceActive || bridgeHealth.updaterLastResult == "error" || bridgeHealth.updaterTimerState != "active"
     )
     val bridgeHealthColor = when {
         snapshot.bridgeStatusError != null || snapshot.bridgeTestSuccess == false || bridgeComponentsFailed -> Color(0xFFB54747)
@@ -560,6 +560,8 @@ private fun AiCommandPanel(
         !bridgeHealth.bridgeRunnable -> "Köprü çalıştırılamıyor"
         !bridgeHealth.zeroClawServiceActive -> "ZeroClaw servisi kapalı"
         bridgeHealth.updaterLastResult == "error" -> "Updater hatası · ${bridgeHealth.updaterErrorSummary}"
+        bridgeHealth.updaterTimerState != "active" -> "Updater zamanlayıcısı çalışmıyor"
+        bridgeHealth.updaterTargetVersion != "unknown" && bridgeHealth.updaterTargetVersion != bridgeHealth.bridgeVersion -> "Köprü güncellemesi bekliyor"
         snapshot.bridgeTestSuccess == true -> "Yanıt veriyor"
         snapshot.bridgeTestSuccess == false -> "Yanıt testi başarısız"
         snapshot.bridgeLastSuccessAt != null -> "Son test başarılı"
@@ -573,11 +575,15 @@ private fun AiCommandPanel(
        TextButton(onClick=onRefreshBridgeStatus,enabled=!snapshot.bridgeStatusBusy){Text(if(snapshot.bridgeStatusBusy) "…" else "Yenile",fontSize=10.sp)}
       }
       Text(
-       "Köprü ${bridgeHealth?.bridgeVersion ?: "—"} · ${if(bridgeHealth?.bridgeFileExists == true && bridgeHealth.bridgeRunnable) "çalışır" else "dosya/çalıştırma kontrolü bekleniyor"} · Updater ${bridgeHealth?.updaterTimerState ?: "bilinmiyor"}",
+       "Köprü ${bridgeHealth?.bridgeVersion ?: "—"} · ${if(bridgeHealth?.let { it.bridgeFileExists && it.bridgeRunnable } == true) "çalışır" else "dosya/çalıştırma kontrolü bekleniyor"}",
        color=AppMuted,fontSize=9.sp,maxLines=2
       )
       Text(
-       "ZeroClaw ${bridgeHealth?.zeroClawServiceState ?: snapshot.agentRuntimeStatus?.zeroClawServiceState ?: "bilinmiyor"} · updater son kontrol ${bridgeHealth?.updaterLastCheck ?: "yok"}",
+       "Updater ${bridgeHealth?.updaterTimerState ?: "bilinmiyor"} · sonuç ${bridgeHealth?.updaterLastResult ?: "bilinmiyor"} · hedef ${bridgeHealth?.updaterTargetVersion ?: "—"}",
+       color=AppMuted,fontSize=9.sp,maxLines=2
+      )
+      Text(
+       "ZeroClaw ${bridgeHealth?.zeroClawServiceState ?: snapshot.agentRuntimeStatus?.zeroClawServiceState ?: "bilinmiyor"} · son kontrol ${bridgeHealth?.updaterLastCheck ?: "yok"}",
        color=AppMuted,fontSize=9.sp,maxLines=2
       )
       if(bridgeHealth?.updaterLastResult == "error" && bridgeHealth.updaterErrorSummary.isNotBlank()) {
@@ -589,6 +595,7 @@ private fun AiCommandPanel(
        "Son başarılı yanıt testi: ${snapshot.bridgeLastSuccessAt ?: "henüz yok"} · son durum kontrolü: ${bridgeHealth?.checkedAt ?: "henüz yok"}",
        color=AppMuted,fontSize=8.sp,maxLines=2
       )
+      Text("Yanıt testi kısa bir model isteği gönderir; yalnızca bu düğmeye basınca çalışır.",color=AppMuted,fontSize=8.sp,maxLines=2)
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
        TextButton(onClick=onTestBridgeResponse,enabled=profile!=null&&!snapshot.bridgeTestBusy) {
         if(snapshot.bridgeTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen)
