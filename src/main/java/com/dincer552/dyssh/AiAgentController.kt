@@ -178,7 +178,9 @@ class AiAgentController(
     fun createChat() {
         gatewayClient?.close()
         gatewaySocketConnected = false
+        gatewayConnecting = false
         gatewaySessionId = null
+        gatewayConnectCallbacks.clear()
         val chat = AiConversation(
             id = UUID.randomUUID().toString(),
             title = "Yeni task",
@@ -366,8 +368,8 @@ class AiAgentController(
 
     fun cancel() = cancelTask()
 
-    private fun loadConversation(chatId: String, legacyBridge: Boolean = false) {
-        gatewayClient?.close();gatewaySocketConnected=false;gatewaySessionId=null
+    private fun loadConversation(chatId: String) {
+        gatewayClient?.close();gatewaySocketConnected=false;gatewayConnecting=false;gatewaySessionId=null;gatewayConnectCallbacks.clear()
         update(historyLoading=true,status="ZeroClaw sohbet geçmişi yükleniyor…")
         ensureGatewayToken { result ->
             result.onSuccess { token ->
@@ -424,6 +426,7 @@ class AiAgentController(
     }
 
     private fun finishGatewayConnect(result:Result<String>){
+        gatewayConnecting = false
         val callbacks=gatewayConnectCallbacks.toList();gatewayConnectCallbacks.clear();callbacks.forEach{it(result)}
     }
 
@@ -741,6 +744,10 @@ class AiAgentController(
     override fun onDiagnostic(message: String) = Unit
 
     fun close() {
+        gatewayClient?.close()
+        gatewaySocketConnected = false
+        gatewayConnecting = false
+        gatewayConnectCallbacks.clear()
         connectionPending = false
         apiQueue.clear()
         manager?.disconnect()
