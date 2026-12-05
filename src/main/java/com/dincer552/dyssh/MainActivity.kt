@@ -467,6 +467,7 @@ private fun AiCommandPanel(
  val context=LocalContext.current
  val clipboard=LocalClipboardManager.current
  var prompt by remember { mutableStateOf("") }
+ var historyQuery by remember { mutableStateOf("") }
  var expanded by remember { mutableStateOf(false) }
  var chatListOpen by remember { mutableStateOf(false) }
  var historyOpen by remember { mutableStateOf(false) }
@@ -479,7 +480,8 @@ private fun AiCommandPanel(
  val latestAnswer=snapshot.messages.lastOrNull { it.role=="assistant" }?.content
  val allText=snapshot.messages.joinToString("\n\n") { "${if(it.role=="user") "SEN" else "ZEROCLAW"}:\n${it.content}" }
  val messageState=androidx.compose.foundation.lazy.rememberLazyListState()
- LaunchedEffect(snapshot.messages.size,snapshot.busy) {
+ val lastMessageId=snapshot.messages.lastOrNull()?.id
+ LaunchedEffect(lastMessageId,snapshot.busy) {
   if(snapshot.messages.isNotEmpty()) messageState.animateScrollToItem(snapshot.messages.lastIndex)
  }
  val speech=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -506,13 +508,17 @@ private fun AiCommandPanel(
       DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
        DropdownMenuItem(text={Text("Sohbeti yeniden adlandır")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
-       DropdownMenuItem(text={Text("Tüm sohbeti kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
+       DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
        DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefresh();menuOpen=false})
        DropdownMenuItem(text={Text("Sohbeti sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
       }
      }
      TextButton(onClick={expanded=false}){Text("Kapat",color=AppGreen)}
     }
+    Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+     if(wideLayout) ConversationSidebar(snapshot.chats,snapshot.selectedChatId,onSelectChat,onCreateChat,Modifier.width(250.dp).fillMaxHeight())
+     Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+     if(!wideLayout) {
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=6.dp)) {
       Row(Modifier.fillMaxWidth().clickable { chatListOpen=!chatListOpen },verticalAlignment=Alignment.CenterVertically) {
@@ -531,6 +537,8 @@ private fun AiCommandPanel(
       }
      }
     }
+     }
+
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Row(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
       Box(Modifier.size(8.dp).background(if(snapshot.agentRuntimeStatus?.zeroClawServiceActive==true) AppGreen else Color(0xFFE2A646),RoundedCornerShape(50)))
@@ -575,7 +583,9 @@ private fun AiCommandPanel(
        }
        if(historyOpen) {
         androidx.compose.material3.HorizontalDivider(color=Line)
-        snapshot.tasks.asReversed().take(8).forEachIndexed { i,task ->
+        OutlinedTextField(value=historyQuery,onValueChange={historyQuery=it.take(120)},modifier=Modifier.fillMaxWidth(),label={Text("Yüklenen geçmişte ara")},singleLine=true)
+        val matches=snapshot.tasks.asReversed().filter { task -> historyQuery.isBlank() || task.prompt.contains(historyQuery,true) || task.reply.contains(historyQuery,true) }.take(8)
+        matches.forEachIndexed { i,task ->
          Row(Modifier.fillMaxWidth().clickable{onSelectTask(task.id)}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
           Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(8.dp)){Text("${snapshot.tasks.size-i}",Modifier.padding(horizontal=7.dp,vertical=4.dp),color=AppGreen,fontSize=9.sp,fontWeight=FontWeight.Bold)}
           Text(task.prompt,Modifier.weight(1f),color=Ink,fontSize=10.sp,maxLines=2)
@@ -604,6 +614,8 @@ private fun AiCommandPanel(
       Button(onClick={onSend(profile,prompt);prompt=""},enabled=profile!=null&&prompt.isNotBlank()&&!snapshot.busy,shape=RoundedCornerShape(13.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=13.dp,vertical=9.dp)){Text("➤",color=Color.White)}
      }
     }
+     }
+    }
    }
   }
  }
@@ -611,6 +623,50 @@ private fun AiCommandPanel(
  if(deleteOpen) AlertDialog(onDismissRequest={deleteOpen=false},title={Text("Sohbet silinsin mi?")},text={Text("Sohbet mesajları ve ZeroClaw geçmişi VM'den silinir.")},confirmButton={TextButton(onClick={onDeleteChat;deleteOpen=false}){Text("Sil",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={deleteOpen=false}){Text("Vazgeç")}},containerColor=Color.White)
  if(restartOpen) AlertDialog(onDismissRequest={restartOpen=false},title={Text("ZeroClaw yeniden başlatılsın mı?")},text={Text("Yeni yanıt üretimi kısa süreliğine durabilir.")},confirmButton={TextButton(onClick={onRestartAgent;restartOpen=false}){Text("Yeniden başlat",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={restartOpen=false}){Text("İptal")}},containerColor=Color.White)
 }
+
+@Composable
+private fun ConversationSidebar(
+    chats: List<AiConversation>,
+    selectedChatId: String?,
+    onSelectChat: (String) -> Unit,
+    onCreateChat: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Line)
+    ) {
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Sohbetler", Modifier.weight(1f), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onCreateChat) { Text("+ Yeni", color = AppGreen) }
+            }
+            androidx.compose.material3.HorizontalDivider(color = Line)
+            if (chats.isEmpty()) {
+                Text("Henüz sohbet yok.", color = AppMuted, fontSize = 12.sp)
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    items(chats, key = { it.id }) { chat ->
+                        val selected = chat.id == selectedChatId
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clickable { onSelectChat(chat.id) }
+                                .background(if (selected) Color(0xFFE5F4EC) else Color.Transparent, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(chat.title, color = if (selected) AppGreen else Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(chat.lastMessage.orEmpty().ifBlank { "Boş sohbet" }, color = AppMuted, fontSize = 10.sp, maxLines = 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 private fun taskBadgeLabel(task: AiTask): String = when (task.status) {
     "queued", "waiting" -> "Sırada"
