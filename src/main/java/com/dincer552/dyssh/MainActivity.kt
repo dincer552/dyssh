@@ -503,7 +503,7 @@ private fun AiCommandPanel(
        DropdownMenuItem(text={Text("Sohbeti yeniden adlandır")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
        DropdownMenuItem(text={Text("Tüm sohbeti kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
-       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus;onRefresh();menuOpen=false})
+       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefresh();menuOpen=false})
        DropdownMenuItem(text={Text("Sohbeti sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteOpen=true;menuOpen=false})
       }
      }
