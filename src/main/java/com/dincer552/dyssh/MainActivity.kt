@@ -252,7 +252,7 @@ private fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("DYSSH", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("DYSSH", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("Sunucularınız", color = AppMuted, fontSize = 15.sp)
                 }
                 OutlinedButton(
@@ -332,7 +332,7 @@ private fun MainScreen(
                 profiles.forEach { profile ->
                     Card(colors = CardDefaults.cardColors(containerColor = AppPanel), shape = RoundedCornerShape(10.dp)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(profile.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Text(profile.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Text("${profile.username}@${profile.host}:${profile.port}", color = AppMuted, fontSize = 14.sp)
                             if (profile.description.isNotBlank()) Text(profile.description, color = AppMuted, fontSize = 13.sp)
                             Text(
@@ -386,7 +386,7 @@ private fun MainScreen(
             title = { Text("Görüntü ayarları") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Terminal yazı boyutu", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Terminal yazı boyutu", color = Ink, fontWeight = FontWeight.SemiBold)
                     Text("${selectedTerminalFontSize.toInt()} sp", color = AppGreen, fontSize = 18.sp)
                     Slider(
                         value = selectedTerminalFontSize,
@@ -394,10 +394,10 @@ private fun MainScreen(
                         valueRange = 12f..40f,
                         steps = 27
                     )
-                    Text("Önizleme: azureuser@hattrick-vm:~$", color = Color.White, fontSize = selectedTerminalFontSize.sp)
+                    Text("Önizleme: azureuser@hattrick-vm:~$", color = Ink, fontSize = selectedTerminalFontSize.sp)
                     Text("Değişiklik yeni terminal bağlantılarında uygulanır. Terminaldeki A− / A+ tuşlarıyla da anlık ayarlayabilirsin.", color = AppMuted, fontSize = 11.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text("AI sohbet yazı boyutu", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("AI sohbet yazı boyutu", color = Ink, fontWeight = FontWeight.SemiBold)
                     Text("${selectedAiFontSize.toInt()} sp", color = AppGreen, fontSize = 16.sp)
                     Slider(
                         value = selectedAiFontSize,
