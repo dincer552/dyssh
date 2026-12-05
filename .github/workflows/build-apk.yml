@@ -44,7 +44,7 @@ jobs:
 
       - name: Restore cloudflared ARM64 binary
         id: cloudflared-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: src/main/jniLibs/arm64-v8a/libcloudflared.so
           key: cloudflared-android-arm64-2026.10.7-\${{ hashFiles('scripts/build-cloudflared-android.sh', 'patches/*.patch') }}
@@ -64,6 +64,13 @@ jobs:
           set -euo pipefail
           chmod +x scripts/build-cloudflared-android.sh
           scripts/build-cloudflared-android.sh
+
+      - name: Save cloudflared ARM64 binary cache
+        if: steps.cloudflared-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src/main/jniLibs/arm64-v8a/libcloudflared.so
+          key: cloudflared-android-arm64-2026.10.7-${{ hashFiles('scripts/build-cloudflared-android.sh', 'patches/*.patch') }}
 
       - name: Build SSH terminal bridge for Android ARM64
         run: |
@@ -92,8 +99,9 @@ jobs:
           test -s "$RELEASE_APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RELEASE_APK" \
             | grep -F "package: name='com.dincer552.dyssh' versionCode='$APP_VERSION_CODE'"
-          unzip -l "$RELEASE_APK" | grep -q 'lib/arm64-v8a/libcloudflared.so'
-          unzip -l "$RELEASE_APK" | grep -q 'lib/arm64-v8a/libsshbridge.so'
+          unzip -Z1 "$RELEASE_APK" > "$RUNNER_TEMP/dyssh-apk-files.txt"
+          grep -Fq 'lib/arm64-v8a/libcloudflared.so' "$RUNNER_TEMP/dyssh-apk-files.txt"
+          grep -Fq 'lib/arm64-v8a/libsshbridge.so' "$RUNNER_TEMP/dyssh-apk-files.txt"
           cp "$RELEASE_APK" dist/dyssh-unsigned.apk
 
       - name: Validate central signing endpoint
