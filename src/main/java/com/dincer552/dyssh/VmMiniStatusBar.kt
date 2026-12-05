@@ -128,6 +128,6 @@ fun VmMiniStatusBar(profile: SshServerProfile?, modifier: Modifier = Modifier, d
             val used=metrics!!.memoryUsed/(1024.0*1024.0*1024.0)
             val total=metrics!!.memoryTotal/(1024.0*1024.0*1024.0)
             Text("CPU ${metrics!!.cpu}%  •  RAM ${String.format(Locale.getDefault(),"%.1f",used)}/${String.format(Locale.getDefault(),"%.1f",total)} GiB",color=barGreen,fontSize=10.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Clip)
-        } else Text(message,color=MiniBarMuted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        } else Text(message,color=barMuted,fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
 }
