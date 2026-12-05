@@ -15,7 +15,7 @@ concurrency:
 env:
   APP_VERSION_CODE: ${{ github.run_number }}
   APP_VERSION_NAME: 1.0.${{ github.run_number }}
-  APK_SIGNING_SERVICE_URL: https://signer.dinceryuk.com
+  APK_SIGNING_SERVICE_URL: https://signer.dinceryuksek.com
 
 jobs:
   release:
