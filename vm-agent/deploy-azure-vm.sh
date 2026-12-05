@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 REPO_DIR="${DYSSH_REPO_DIR:-$HOME/.zeroclaw/agents/ops/workspace/dyssh}"
 PUBLIC_REPO="https://raw.githubusercontent.com/dincer552/zeroclawdyssh"
-PUBLIC_REF="cleanup/remove-legacy-bridge"
+PUBLIC_REF="main"
 
 fail(){ echo "HATA: $*" >&2; exit 1; }
 [[ "$(id -u)" -ne 0 ]] || fail "Run as the DYSSH SSH user, not root."
