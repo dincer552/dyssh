@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: dyssh-release-\${{ github.ref }}
+  group: dyssh-release-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  APP_VERSION_CODE: \${{ github.run_number }}
-  APP_VERSION_NAME: 1.0.\${{ github.run_number }}
+  APP_VERSION_CODE: ${{ github.run_number }}
+  APP_VERSION_NAME: 1.0.${{ github.run_number }}
   APK_SIGNING_SERVICE_URL: https://signer.dinceryuk.com
 
 jobs:
@@ -47,7 +47,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: src/main/jniLibs/arm64-v8a/libcloudflared.so
-          key: cloudflared-android-arm64-2026.10.7-\${{ hashFiles('scripts/build-cloudflared-android.sh', 'patches/*.patch') }}
+          key: cloudflared-android-arm64-2026.10.7-${{ hashFiles('scripts/build-cloudflared-android.sh', 'patches/*.patch') }}
 
       - name: Set up Go only when cache misses
         if: steps.cloudflared-cache.outputs.cache-hit != 'true'
@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          HEALTH_URL="\${APK_SIGNING_SERVICE_URL%/}/health"
+          HEALTH_URL="${APK_SIGNING_SERVICE_URL%/}/health"
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
             "$HEALTH_URL" -o "$RUNNER_TEMP/signer-health.json"
           grep -q '"ok":true' "$RUNNER_TEMP/signer-health.json"
@@ -124,11 +124,11 @@ jobs:
 
       - name: Confirm existing DYSSH signing profile
         env:
-          SIGNING_OIDC_TOKEN: \${{ steps.oidc.outputs.token }}
+          SIGNING_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
-          SIGNER_URL="\${APK_SIGNING_SERVICE_URL%/}"
+          SIGNER_URL="${APK_SIGNING_SERVICE_URL%/}"
           RESPONSE_FILE="$RUNNER_TEMP/dyssh-bootstrap-response.json"
           HTTP_CODE="$(curl --silent --show-error --max-time 60 \
             -X POST "$SIGNER_URL/v1/bootstrap" \
@@ -146,11 +146,11 @@ jobs:
 
       - name: Sign APK with existing DYSSH key
         env:
-          SIGNING_OIDC_TOKEN: \${{ steps.oidc.outputs.token }}
+          SIGNING_OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
-          SIGNER_URL="\${APK_SIGNING_SERVICE_URL%/}"
+          SIGNER_URL="${APK_SIGNING_SERVICE_URL%/}"
           HTTP_CODE="$(curl --silent --show-error --max-time 180 \
             -X POST "$SIGNER_URL/v1/sign" \
             -H "Authorization: Bearer $SIGNING_OIDC_TOKEN" \
@@ -209,8 +209,8 @@ jobs:
       - name: Publish signed DYSSH Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v\${{ env.APP_VERSION_NAME }}
-          name: DYSSH v\${{ env.APP_VERSION_NAME }}
+          tag_name: v${{ env.APP_VERSION_NAME }}
+          name: DYSSH v${{ env.APP_VERSION_NAME }}
           target_commitish: main
           make_latest: true
           generate_release_notes: true
