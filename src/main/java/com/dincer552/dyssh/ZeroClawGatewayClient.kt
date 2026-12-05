@@ -152,7 +152,8 @@ class ZeroClawGatewayClient(
                     } else completion(Result.failure(IOException("ZeroClaw Gateway HTTP ${it.code} döndürdü.")))
                     return
                 }
-                completion(runCatching { JSONObject(it.body?.string().orEmpty()) })
+                val body = it.body?.string().orEmpty()
+                completion(if (body.isBlank()) Result.success(JSONObject()) else runCatching { JSONObject(body) })
             }
         }
     }
