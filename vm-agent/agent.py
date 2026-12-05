@@ -35,6 +35,7 @@ NVIDIA_MAX_RETRIES = max(1, min(6, int(os.environ.get("DYSSH_AI_MODEL_RETRIES", 
 MAX_IDENTICAL_MUTATIONS = 3
 MAX_IDENTICAL_READS = 5
 MODEL_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+AGENT_VERSION = "1.0.0"
 STOP = threading.Event()
 ACTIVE = None
 LOCK = threading.Lock()
@@ -1177,7 +1178,11 @@ def main() -> None:
     p_delete.add_argument("--id", required=True)
     p_list = sub.add_parser("list")
     p_list.add_argument("--limit", type=int, default=10)
+    sub.add_parser("version")
     args = parser.parse_args()
+    if args.action == "version":
+        print(json.dumps({"ok": True, "agent_version": AGENT_VERSION}, ensure_ascii=False))
+        return
     try:
         persistence.initialize()
         if args.action == "api":
