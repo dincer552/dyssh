@@ -60,14 +60,20 @@ data class AiTaskCheckpoint(
 )
 
 data class AgentRuntimeStatus(
-    val version: String,
-    val integrationVersion: String,
-    val sourceCommit: String,
-    val serviceState: String,
-    val serviceSubState: String,
-    val serviceEnabled: String,
-    val serviceActive: Boolean,
-    val mainPid: Long
+    val dysshAgentVersion: String,
+    val dysshAgentSourceRef: String,
+    val dysshAgentFingerprint: String,
+    val dysshAgentServiceState: String,
+    val dysshAgentServiceActive: Boolean,
+    val dysshAgentServiceEnabled: String,
+    val dysshAgentPid: Long,
+    val zeroClawVersion: String,
+    val zeroClawServiceState: String,
+    val zeroClawServiceActive: Boolean,
+    val zeroClawServiceEnabled: String,
+    val zeroClawSourceCommit: String,
+    val zeroClawPid: Long,
+    val integrationVersion: String
 )
 
 class AiAgentController(
@@ -304,16 +310,16 @@ class AiAgentController(
 
     fun restartAgent() {
         if (profile == null || snapshot.agentControlBusy) return
-        update(agentControlBusy = true, agentControlMessage = "ZeroClaw güvenli şekilde yeniden başlatılıyor…")
+        update(agentControlBusy = true, agentControlMessage = "DYSSH AI Agent güvenli şekilde yeniden başlatılıyor…")
         requestCommand(
-            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart",
+            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart-dyssh-agent",
             priority = 0
         ) { result ->
             result.onSuccess { response ->
                 update(
                     agentRuntimeStatus = parseAgentRuntimeStatus(response),
                     agentControlBusy = false,
-                    agentControlMessage = "ZeroClaw yeniden başlatıldı ve tekrar aktif."
+                    agentControlMessage = "DYSSH AI Agent yeniden başlatıldı ve tekrar aktif."
                 )
                 handler.postDelayed({ refreshAgentStatus() }, 1_000)
             }.onFailure { error ->
@@ -597,14 +603,20 @@ class AiAgentController(
 
     private fun parseAgentRuntimeStatus(response: JSONObject): AgentRuntimeStatus =
         AgentRuntimeStatus(
-            version = response.optString("agent_version", "Bilinmiyor"),
-            integrationVersion = response.optString("integration_version", "Bilinmiyor"),
-            sourceCommit = response.optString("source_commit", "unknown"),
-            serviceState = response.optString("service_state", "unknown"),
-            serviceSubState = response.optString("service_sub_state", "unknown"),
-            serviceEnabled = response.optString("service_enabled", "unknown"),
-            serviceActive = response.optBoolean("service_active"),
-            mainPid = response.optLong("main_pid")
+            dysshAgentVersion = response.optString("dyssh_agent_version", "Bilinmiyor"),
+            dysshAgentSourceRef = response.optString("dyssh_agent_source_ref", "unknown"),
+            dysshAgentFingerprint = response.optString("dyssh_agent_fingerprint", ""),
+            dysshAgentServiceState = response.optString("dyssh_agent_service_state", "unknown"),
+            dysshAgentServiceActive = response.optBoolean("dyssh_agent_service_active"),
+            dysshAgentServiceEnabled = response.optString("dyssh_agent_service_enabled", "unknown"),
+            dysshAgentPid = response.optLong("dyssh_agent_main_pid"),
+            zeroClawVersion = response.optString("zeroclaw_version", "not-installed"),
+            zeroClawServiceState = response.optString("zeroclaw_service_state", "unknown"),
+            zeroClawServiceActive = response.optBoolean("zeroclaw_service_active"),
+            zeroClawServiceEnabled = response.optString("zeroclaw_service_enabled", "unknown"),
+            zeroClawSourceCommit = response.optString("zeroclaw_source_commit", "unknown"),
+            zeroClawPid = response.optLong("zeroclaw_main_pid"),
+            integrationVersion = response.optString("integration_version", "Bilinmiyor")
         )
 
     private fun friendlyAgentControlError(error: Throwable): String {
@@ -612,7 +624,7 @@ class AiAgentController(
         return when {
             message.contains("No such file", true) ||
                 message.contains("can't open file", true) ->
-                "Agent kontrol aracı VM'de kurulu değil. zeroclawdyssh kurulum betiğini çalıştır."
+                "Agent kontrol aracı VM'de kurulu değil. zeroclawdyssh kurulum betiğini SSH kullanıcısıyla çalıştır."
             message.contains("password is required", true) ||
                 message.contains("not allowed to execute", true) ||
                 message.contains("sudoers", true) ->
