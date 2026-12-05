@@ -122,7 +122,7 @@ class ZeroClawGatewayClient(
         val id = URLEncoder.encode(sessionId, Charsets.UTF_8.name())
         val request = Request.Builder().url("$BASE_URL/api/sessions/$id/messages")
             .header("Authorization", "Bearer $token").get().build()
-        http.newCall(request).enqueue(jsonCallback(completion))
+        http.newCall(request).enqueue(jsonCallback(completion, notFoundAsEmpty = true))
     }
 
     fun deleteSession(sessionId: String, token: String, completion: (Result<JSONObject>) -> Unit) {
@@ -140,14 +140,16 @@ class ZeroClawGatewayClient(
         http.newCall(request).enqueue(jsonCallback(completion))
     }
 
-    private fun jsonCallback(completion: (Result<JSONObject>) -> Unit) = object : Callback {
+    private fun jsonCallback(completion: (Result<JSONObject>) -> Unit, notFoundAsEmpty: Boolean = false) = object : Callback {
         override fun onFailure(call: Call, e: IOException) {
             completion(Result.failure(e))
         }
         override fun onResponse(call: Call, response: Response) {
             response.use {
                 if (!it.isSuccessful) {
-                    completion(Result.failure(IOException("ZeroClaw Gateway HTTP ${it.code} döndürdü.")))
+                    if (notFoundAsEmpty && it.code == 404) {
+                        completion(Result.success(JSONObject().put("messages", org.json.JSONArray())))
+                    } else completion(Result.failure(IOException("ZeroClaw Gateway HTTP ${it.code} döndürdü.")))
                     return
                 }
                 completion(runCatching { JSONObject(it.body?.string().orEmpty()) })
