@@ -14,6 +14,7 @@ AGENT_TMP="$(mktemp)"
 STORE_TMP="$(mktemp)"
 GITHUB_TMP="$(mktemp)"
 trap 'rm -f -- "$AGENT_TMP" "$STORE_TMP" "$GITHUB_TMP"' EXIT
+SOURCE_COMMIT="${DYSSH_AI_SOURCE_COMMIT:-unknown}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Bu kurulum sudo ile çalıştırılmalı."
@@ -37,19 +38,35 @@ install -d -m 755 "$APP_DIR"
 install -d -m 750 -o "$LOGIN_USER" -g "$LOGIN_GROUP" "$DATA_DIR"
 install -d -m 750 -o root -g "$LOGIN_GROUP" "$CONFIG_DIR"
 
-echo "[1/5] Agent indiriliyor..."
-curl -fsSL "$RAW/agent.py" -o "$AGENT_TMP"
-curl -fsSL "$RAW/store.py" -o "$STORE_TMP"
-curl -fsSL "$RAW/github_app.py" -o "$GITHUB_TMP"
+echo "[1/5] Agent kaynak dosyaları hazırlanıyor..."
+if [[ -n "${DYSSH_AI_SOURCE_DIR:-}" ]]; then
+  SOURCE_DIR="$(realpath "$DYSSH_AI_SOURCE_DIR")"
+  for file in agent.py store.py github_app.py; do
+    [[ -s "$SOURCE_DIR/$file" ]] || { echo "Kaynak dosya bulunamadı: $SOURCE_DIR/$file"; exit 1; }
+  done
+  cp -- "$SOURCE_DIR/agent.py" "$AGENT_TMP"
+  cp -- "$SOURCE_DIR/store.py" "$STORE_TMP"
+  cp -- "$SOURCE_DIR/github_app.py" "$GITHUB_TMP"
+  if [[ "$SOURCE_COMMIT" == "unknown" ]] && command -v git >/dev/null 2>&1; then
+    SOURCE_COMMIT="$(git -C "$SOURCE_DIR/.." rev-parse HEAD 2>/dev/null || echo unknown)"
+  fi
+else
+  curl -fsSL "$RAW/agent.py" -o "$AGENT_TMP"
+  curl -fsSL "$RAW/store.py" -o "$STORE_TMP"
+  curl -fsSL "$RAW/github_app.py" -o "$GITHUB_TMP"
+fi
 python3 - "$AGENT_TMP" "$STORE_TMP" "$GITHUB_TMP" <<'PY'
 import ast, sys
 from pathlib import Path
 for source in sys.argv[1:]:
     ast.parse(Path(source).read_text(encoding="utf-8"), filename=source)
 PY
-if [[ -f "$APP_DIR/agent.py" ]]; then
-  cp -p "$APP_DIR/agent.py" "$APP_DIR/agent.py.backup-$(date -u +%Y%m%dT%H%M%SZ)"
-fi
+BACKUP_SUFFIX="$(date -u +%Y%m%dT%H%M%SZ)"
+for file in agent.py store.py github_app.py; do
+  if [[ -f "$APP_DIR/$file" ]]; then
+    cp -p "$APP_DIR/$file" "$APP_DIR/$file.backup-$BACKUP_SUFFIX"
+  fi
+done
 install -m 755 "$AGENT_TMP" "$APP_DIR/agent.py"
 install -m 644 "$STORE_TMP" "$APP_DIR/store.py"
 install -m 644 "$GITHUB_TMP" "$APP_DIR/github_app.py"
@@ -246,10 +263,12 @@ python3 - "$MANIFEST" "$AGENT_VERSION" "$REF" "$AGENT_SHA256" "$STORE_SHA256" "$
 import json, os, sys, tempfile, time
 from pathlib import Path
 path, version, source_ref, agent_sha, store_sha, github_sha = sys.argv[1:]
+source_commit = os.environ.get("DYSSH_AI_SOURCE_COMMIT", "unknown")
 target = Path(path)
 payload = {
     "agent_version": version,
     "source_ref": source_ref,
+    "source_commit": source_commit,
     "installed_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     "files": {"agent.py": agent_sha, "store.py": store_sha, "github_app.py": github_sha},
 }
