@@ -145,8 +145,10 @@ class SecureKeyStorage(private val context: Context) {
         return "gateway-$profileId.token.enc"
     }
 
-    fun storeGatewayToken(profileId: String, token: String): Boolean =
-        store(gatewayTokenFile(profileId), token.toByteArray(Charsets.UTF_8))
+    fun storeGatewayToken(profileId: String, token: String): Boolean {
+        val bytes = token.toByteArray(Charsets.UTF_8)
+        return try { store(gatewayTokenFile(profileId), bytes) } finally { bytes.fill(0) }
+    }
 
     fun loadGatewayToken(profileId: String): String? =
         load(gatewayTokenFile(profileId))?.let { bytes ->
