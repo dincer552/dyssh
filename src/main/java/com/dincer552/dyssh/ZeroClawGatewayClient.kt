@@ -129,7 +129,7 @@ class ZeroClawGatewayClient(
         val id = URLEncoder.encode(sessionId, Charsets.UTF_8.name())
         val request = Request.Builder().url("$BASE_URL/api/sessions/$id")
             .header("Authorization", "Bearer $token").delete().build()
-        http.newCall(request).enqueue(jsonCallback(completion))
+        http.newCall(request).enqueue(jsonCallback(completion, notFoundAsEmpty = true))
     }
 
     fun abortSession(sessionId: String, token: String, completion: (Result<JSONObject>) -> Unit) {
