@@ -58,6 +58,17 @@ data class AiTaskCheckpoint(
     val createdAt: String
 )
 
+data class AgentRuntimeStatus(
+    val version: String,
+    val integrationVersion: String,
+    val sourceCommit: String,
+    val serviceState: String,
+    val serviceSubState: String,
+    val serviceEnabled: String,
+    val serviceActive: Boolean,
+    val mainPid: Long
+)
+
 class AiAgentController(
     private val context: Context,
     private val changed: (Snapshot) -> Unit
@@ -73,11 +84,14 @@ class AiAgentController(
         val taskEvents: List<AiTaskEvent> = emptyList(),
         val checkpoints: List<AiTaskCheckpoint> = emptyList(),
         val hasOlderMessages: Boolean = false,
-        val olderMessagesCursor: Long? = null
+        val olderMessagesCursor: Long? = null,
+        val agentRuntimeStatus: AgentRuntimeStatus? = null,
+        val agentControlBusy: Boolean = false,
+        val agentControlMessage: String? = null
     )
 
     private data class ApiRequest(
-        val body: JSONObject,
+        val command: String,
         val completion: (Result<JSONObject>) -> Unit
     )
 
@@ -111,6 +125,7 @@ class AiAgentController(
             return
         }
         refreshChats()
+        refreshAgentStatus()
     }
 
     fun refreshChats() {
@@ -254,6 +269,52 @@ class AiAgentController(
                 eventCursors[taskId] = 0L
                 refreshSelectedChat()
             }.onFailure { error -> update(status = friendlyError(error), busy = false) }
+        }
+    }
+
+    fun refreshAgentStatus() {
+        if (profile == null) {
+            update(agentControlMessage = "Önce bir SSH sunucusu seç.")
+            return
+        }
+        update(agentControlBusy = true, agentControlMessage = "Agent sürümü ve servis durumu sorgulanıyor…")
+        requestCommand(
+            "/usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py status"
+        ) { result ->
+            result.onSuccess { response ->
+                update(
+                    agentRuntimeStatus = parseAgentRuntimeStatus(response),
+                    agentControlBusy = false,
+                    agentControlMessage = null
+                )
+            }.onFailure { error ->
+                update(
+                    agentControlBusy = false,
+                    agentControlMessage = friendlyAgentControlError(error)
+                )
+            }
+        }
+    }
+
+    fun restartAgent() {
+        if (profile == null || snapshot.agentControlBusy) return
+        update(agentControlBusy = true, agentControlMessage = "ZeroClaw güvenli şekilde yeniden başlatılıyor…")
+        requestCommand(
+            "sudo -n /usr/bin/python3 /usr/local/libexec/dyssh-zeroclaw-agent-control.py restart"
+        ) { result ->
+            result.onSuccess { response ->
+                update(
+                    agentRuntimeStatus = parseAgentRuntimeStatus(response),
+                    agentControlBusy = false,
+                    agentControlMessage = "ZeroClaw yeniden başlatıldı ve tekrar aktif."
+                )
+                handler.postDelayed({ refreshAgentStatus() }, 1_000)
+            }.onFailure { error ->
+                update(
+                    agentControlBusy = false,
+                    agentControlMessage = friendlyAgentControlError(error)
+                )
+            }
         }
     }
 
@@ -449,7 +510,25 @@ class AiAgentController(
         body: JSONObject,
         completion: (Result<JSONObject>) -> Unit
     ) {
-        apiQueue.addLast(ApiRequest(body, completion))
+        val encoded = Base64.encodeToString(
+            body.toString().toByteArray(Charsets.UTF_8),
+            Base64.NO_WRAP
+        )
+        enqueueCommand("python3 /opt/dyssh-ai/agent.py api --request-b64 $encoded", completion)
+    }
+
+    private fun requestCommand(
+        command: String,
+        completion: (Result<JSONObject>) -> Unit
+    ) {
+        enqueueCommand(command, completion)
+    }
+
+    private fun enqueueCommand(
+        command: String,
+        completion: (Result<JSONObject>) -> Unit
+    ) {
+        apiQueue.addLast(ApiRequest(command, completion))
         ensureConnected()
         dispatchNextApi()
     }
@@ -478,14 +557,9 @@ class AiAgentController(
             return
         }
         val request = apiQueue.removeFirst()
-        val encoded = Base64.encodeToString(
-            request.body.toString().toByteArray(Charsets.UTF_8),
-            Base64.NO_WRAP
-        )
-        val command = "python3 /opt/dyssh-ai/agent.py api --request-b64 $encoded"
         remoteInFlight = true
         activeManager.executeCommand(
-            command,
+            request.command,
             timeoutMs = 30_000,
             maxOutputBytes = 262_144
         ) { result ->
@@ -507,6 +581,34 @@ class AiAgentController(
     private fun failQueued(error: Throwable) {
         while (apiQueue.isNotEmpty()) {
             apiQueue.removeFirst().completion(Result.failure(error))
+        }
+    }
+
+    private fun parseAgentRuntimeStatus(response: JSONObject): AgentRuntimeStatus =
+        AgentRuntimeStatus(
+            version = response.optString("agent_version", "Bilinmiyor"),
+            integrationVersion = response.optString("integration_version", "Bilinmiyor"),
+            sourceCommit = response.optString("source_commit", "unknown"),
+            serviceState = response.optString("service_state", "unknown"),
+            serviceSubState = response.optString("service_sub_state", "unknown"),
+            serviceEnabled = response.optString("service_enabled", "unknown"),
+            serviceActive = response.optBoolean("service_active"),
+            mainPid = response.optLong("main_pid")
+        )
+
+    private fun friendlyAgentControlError(error: Throwable): String {
+        val message = error.message.orEmpty()
+        return when {
+            message.contains("No such file", true) ||
+                message.contains("can't open file", true) ->
+                "Agent kontrol aracı VM'de kurulu değil. zeroclawdyssh kurulum betiğini çalıştır."
+            message.contains("password is required", true) ||
+                message.contains("not allowed to execute", true) ||
+                message.contains("sudoers", true) ->
+                "Yeniden başlatma yetkisi kurulu değil. Agent-control kurulum betiğini SSH kullanıcısıyla çalıştır."
+            message.contains("SSH", true) || message.contains("disconnected", true) ->
+                "SSH bağlantısı yok. Bağlantıyı yenileyip tekrar dene."
+            else -> message.take(300).ifBlank { "Agent durumu alınamadı." }
         }
     }
 
@@ -612,11 +714,26 @@ class AiAgentController(
         taskEvents: List<AiTaskEvent> = snapshot.taskEvents,
         checkpoints: List<AiTaskCheckpoint> = snapshot.checkpoints,
         hasOlderMessages: Boolean = snapshot.hasOlderMessages,
-        olderMessagesCursor: Long? = snapshot.olderMessagesCursor
+        olderMessagesCursor: Long? = snapshot.olderMessagesCursor,
+        agentRuntimeStatus: AgentRuntimeStatus? = snapshot.agentRuntimeStatus,
+        agentControlBusy: Boolean = snapshot.agentControlBusy,
+        agentControlMessage: String? = snapshot.agentControlMessage
     ) {
         snapshot = Snapshot(
-            status, busy, chats, selectedChatId, messages, tasks, selectedTaskId,
-            taskEvents, checkpoints, hasOlderMessages, olderMessagesCursor
+            status = status,
+            busy = busy,
+            chats = chats,
+            selectedChatId = selectedChatId,
+            messages = messages,
+            tasks = tasks,
+            selectedTaskId = selectedTaskId,
+            taskEvents = taskEvents,
+            checkpoints = checkpoints,
+            hasOlderMessages = hasOlderMessages,
+            olderMessagesCursor = olderMessagesCursor,
+            agentRuntimeStatus = agentRuntimeStatus,
+            agentControlBusy = agentControlBusy,
+            agentControlMessage = agentControlMessage
         )
         changed(snapshot)
     }
