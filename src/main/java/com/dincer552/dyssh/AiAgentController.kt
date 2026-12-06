@@ -17,6 +17,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.PriorityQueue
 import java.util.UUID
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class AiConversation(
     val id: String,
@@ -301,6 +304,7 @@ class AiAgentController(
         if(prompt.isEmpty() || snapshot.busy) return
         if(prompt.toByteArray(Charsets.UTF_8).size>MAX_PROMPT_BYTES){update(status="Mesaj 10 KB sınırını aşıyor.",busy=false);return}
         val chatId=snapshot.selectedChatId ?: run { createChat(); return }
+        update(taskEvents = emptyList())
         profile=server ?: profile
         val taskId=UUID.randomUUID().toString()
         val userMessage=AiChatMessage(UUID.randomUUID().toString(),taskId,"user",prompt,false,++messageSequence)
@@ -508,15 +512,47 @@ class AiAgentController(
         val callbacks=gatewayConnectCallbacks.toList();gatewayConnectCallbacks.clear();callbacks.forEach{it(result)}
     }
 
+    private fun appendGatewayEvent(type: String, message: String) {
+        val event = AiTaskEvent(
+            id = System.nanoTime(),
+            type = type,
+            message = message.take(500),
+            time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        )
+        update(taskEvents = (snapshot.taskEvents + event).takeLast(80))
+    }
+
     private fun handleGatewayFrame(raw:String){
         val frame=runCatching{JSONObject(raw)}.getOrNull()?:return
         when(frame.optString("type")){
-            "session_start","connected"->update(status="ZeroClaw WebSocket hazır.",busy=snapshot.busy)
-            "chunk"->{gatewayStreamingAnswer.append(frame.optString("content"));update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="ZeroClaw yanıtı hazırlanıyor…",reply=gatewayStreamingAnswer.toString())else it})}
-            "thinking"->update(status="ZeroClaw düşünüyor…",busy=true)
-            "tool_call"->{val tool=frame.optString("name").ifBlank{"araç"};update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="Çalışıyor: "+tool)else it})}
-            "tool_result"->{val tool=frame.optString("name").ifBlank{"araç"};update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="Tamamlandı: "+tool)else it})}
+            "session_start","connected"->{
+                appendGatewayEvent(frame.optString("type"), "WebSocket oturumu hazır")
+                update(status="ZeroClaw WebSocket hazır.",busy=snapshot.busy)
+            }
+            "chunk"->{
+                val content=frame.optString("content")
+                gatewayStreamingAnswer.append(content)
+                appendGatewayEvent("chunk", if(content.isBlank()) "Yanıt akışı güncellendi" else content)
+                update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="ZeroClaw yanıtı hazırlanıyor…",reply=gatewayStreamingAnswer.toString())else it})
+            }
+            "thinking"->{
+                appendGatewayEvent("thinking", frame.optString("content").ifBlank{"ZeroClaw düşünüyor"})
+                update(status="ZeroClaw düşünüyor…",busy=true)
+            }
+            "tool_call"->{
+                val tool=frame.optString("name").ifBlank{"araç"}
+                val detail=frame.optString("arguments").takeIf{it.isNotBlank()} ?: frame.optString("input")
+                appendGatewayEvent("tool_call", if(detail.isNullOrBlank()) "Araç başlatıldı: $tool" else "$tool · $detail")
+                update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="Çalışıyor: "+tool)else it})
+            }
+            "tool_result"->{
+                val tool=frame.optString("name").ifBlank{"araç"}
+                val result=frame.optString("result").ifBlank{frame.optString("content")}
+                appendGatewayEvent("tool_result", if(result.isBlank()) "Araç tamamlandı: $tool" else "$tool · $result")
+                update(tasks=snapshot.tasks.map{if(it.id==pendingGatewayTaskId)it.copy(progress="Tamamlandı: "+tool)else it})
+            }
             "message","done"->{
+                appendGatewayEvent(frame.optString("type"), "ZeroClaw yanıtı tamamladı")
                 val taskId=pendingGatewayTaskId?:return;if(!snapshot.busy)return
                 val answer=frame.optString("full_response").ifBlank{frame.optString("content")}.ifBlank{gatewayStreamingAnswer.toString()}.trim()
                 if(answer.isBlank())return
@@ -527,8 +563,16 @@ class AiAgentController(
                     messages=snapshot.messages+assistant,tasks=completed,status="ZeroClaw yanıt verdi.",busy=false)
                 pendingGatewayTaskId=null;gatewayStreamingAnswer=StringBuilder()
             }
-            "error"->{update(status=frame.optString("message").ifBlank{"ZeroClaw isteği başarısız oldu."}.take(240),busy=false);pendingGatewayTaskId=null}
-            "aborted"->{update(status="ZeroClaw görevi durduruldu.",busy=false);pendingGatewayTaskId=null}
+            "error"->{
+                val error=frame.optString("message").ifBlank{"ZeroClaw isteği başarısız oldu."}
+                appendGatewayEvent("error", error)
+                update(status=error.take(240),busy=false);pendingGatewayTaskId=null
+            }
+            "aborted"->{
+                appendGatewayEvent("aborted", "ZeroClaw oturumu durduruldu")
+                update(status="ZeroClaw görevi durduruldu.",busy=false);pendingGatewayTaskId=null
+            }
+            else -> appendGatewayEvent(frame.optString("type").ifBlank{"unknown"}, frame.toString())
         }
     }
 

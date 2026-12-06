@@ -479,6 +479,7 @@ private fun AiCommandPanel(
  var renameOpen by remember { mutableStateOf(false) }
  var deleteCandidate by remember { mutableStateOf<AiConversation?>(null) }
  var restartOpen by remember { mutableStateOf(false) }
+ var connectionSettingsOpen by remember { mutableStateOf(false) }
  var renameText by remember(snapshot.selectedChatId) { mutableStateOf(snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }?.title.orEmpty()) }
  val selectedChat=snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }
  val latestAnswer=snapshot.messages.lastOrNull { it.role=="assistant" }?.content
@@ -513,6 +514,7 @@ private fun AiCommandPanel(
        DropdownMenuItem(text={Text("Task adını değiştir")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
        DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
+       DropdownMenuItem(text={Text("Bağlantı ayarları")},onClick={connectionSettingsOpen=true;menuOpen=false})
        DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshGatewayStatus();onRefresh();menuOpen=false})
        DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteCandidate=selectedChat;menuOpen=false})
       }
@@ -548,25 +550,6 @@ private fun AiCommandPanel(
      }
     }
      }
-
-    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-     Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-       Box(Modifier.size(9.dp).background(AppGreen,RoundedCornerShape(50)))
-       Text("Native ZeroClaw WebSocket",Modifier.weight(1f),color=Ink,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
-       TextButton(onClick=onRefreshAgentStatus,enabled=!snapshot.agentControlBusy){Text("VM durumu",fontSize=10.sp)}
-      }
-      Text("zeroclaw.dinceryuksek.com · SSH ile güvenli ilk eşleştirme · Token Android Keystore'da",color=AppMuted,fontSize=9.sp,maxLines=2)
-      snapshot.gatewayTestMessage?.let { Text(it,color=if(snapshot.gatewayTestSuccess==false)Color(0xFFB54747)else AppMuted,fontSize=9.sp,maxLines=2) }
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
-       TextButton(onClick=onTestGatewayConnection,enabled=profile!=null&&!snapshot.gatewayTestBusy) {
-        if(snapshot.gatewayTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen)
-        else Text("Bağlantıyı test et",fontSize=10.sp)
-       }
-       TextButton(onClick={restartOpen=true},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true){Text("ZeroClaw yeniden başlat",fontSize=10.sp)}
-      }
-     }
-    }
     LazyColumn(state=messageState,modifier=Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(vertical=7.dp,horizontal=2.dp)) {
      if(snapshot.hasOlderMessages)item{TextButton(onClick=onLoadOlder,enabled=!snapshot.historyLoading,modifier=Modifier.fillMaxWidth()){if(snapshot.historyLoading)CircularProgressIndicator(Modifier.size(14.dp),strokeWidth=2.dp,color=AppGreen) else Text("Daha eski mesajları yükle",color=AppGreen)}}
      if(snapshot.messages.isEmpty()&&!snapshot.busy)item {
@@ -620,6 +603,25 @@ private fun AiCommandPanel(
       }
      }
     }
+    if(snapshot.taskEvents.isNotEmpty()) {
+     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
+      Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("Canlı ZeroClaw işlemleri",Modifier.weight(1f),color=Ink,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+        Text("WS · ${snapshot.taskEvents.size}",color=AppGreen,fontSize=9.sp)
+       }
+       androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=150.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        items(snapshot.taskEvents.takeLast(30),key={it.id}) { event ->
+         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+          Text(event.time,color=AppMuted,fontSize=9.sp)
+          Text(event.type.uppercase(),color=if(event.type=="error")Color(0xFFB54747) else AppGreen,fontSize=9.sp,fontWeight=FontWeight.SemiBold)
+          Text(event.message,color=Ink,fontSize=10.sp,modifier=Modifier.weight(1f))
+         }
+        }
+       }
+      }
+     }
+    }
     Surface(color=Color.White,shape=RoundedCornerShape(17.dp),shadowElevation=2.dp,border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Row(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
       TextButton(onClick=onCreateChat,contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=7.dp)){Text("+",color=AppGreen,fontSize=20.sp)}
@@ -650,6 +652,29 @@ private fun AiCommandPanel(
    containerColor=Color.White
   )
  }
+ if(connectionSettingsOpen) AlertDialog(
+  onDismissRequest={connectionSettingsOpen=false},
+  title={Text("ZeroClaw bağlantı ayarları")},
+  text={
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+     Box(Modifier.size(8.dp).background(if(snapshot.gatewayTestSuccess==false)Color(0xFFB54747) else AppGreen,RoundedCornerShape(50)))
+     Text(snapshot.gatewayTestMessage ?: "Native WebSocket bağlantısı kullanılıyor",color=AppMuted,fontSize=11.sp)
+    }
+    Text("zeroclaw.dinceryuksek.com",color=Ink,fontSize=11.sp)
+    Text("İlk eşleştirme SSH üzerinden yapılır; Gateway tokenı Android Keystore'da saklanır.",color=AppMuted,fontSize=10.sp)
+    snapshot.agentControlMessage?.let { Text(it,color=AppMuted,fontSize=10.sp) }
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+     TextButton(onClick=onTestGatewayConnection,enabled=profile!=null&&!snapshot.gatewayTestBusy) {
+      if(snapshot.gatewayTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen) else Text("Bağlantıyı test et",fontSize=10.sp)
+     }
+     TextButton(onClick={restartOpen=true;connectionSettingsOpen=false},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true) { Text("ZeroClaw yeniden başlat",fontSize=10.sp) }
+    }
+   }
+  },
+  confirmButton={TextButton(onClick={connectionSettingsOpen=false}){Text("Kapat")}},
+  containerColor=Color.White
+ )
  if(restartOpen) AlertDialog(onDismissRequest={restartOpen=false},title={Text("ZeroClaw yeniden başlatılsın mı?")},text={Text("Yeni yanıt üretimi kısa süreliğine durabilir.")},confirmButton={TextButton(onClick={onRestartAgent;restartOpen=false}){Text("Yeniden başlat",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={restartOpen=false}){Text("İptal")}},containerColor=Color.White)
 }
 
