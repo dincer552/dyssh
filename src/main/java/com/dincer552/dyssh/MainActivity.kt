@@ -52,6 +52,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
@@ -318,7 +320,6 @@ private fun MainScreen(
                 onDeleteChat = { aiController.deleteChat(it) },
                 onRefresh = { aiController.refreshChats() },
                 onLoadOlder = { aiController.loadOlderMessages() },
-                onSelectTask = { aiController.selectTask(it) },
                 onCancelTask = { aiController.cancelTask(it) },
                 onResumeTask = { aiController.resumeTask(it) },
                 onRefreshAgentStatus = { aiController.refreshAgentStatus() },
@@ -470,7 +471,7 @@ private fun MainScreen(
 private fun AiCommandPanel(
  profile:SshServerProfile?, snapshot:AiAgentController.Snapshot, answerFontSize:Float, onAnswerFontSizeChange:(Float)->Unit,
  onSend:(SshServerProfile?,String,List<android.net.Uri>)->Unit, onCreateChat:()->Unit, onSelectChat:(String)->Unit, onRenameChat:(String)->Unit,
- onDeleteChat:(String)->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit, onSelectTask:(String)->Unit,
+ onDeleteChat:(String)->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit,
  onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshGatewayStatus:()->Unit, onTestGatewayConnection:()->Unit, onRestartAgent:()->Unit
 ) {
  val context=LocalContext.current
@@ -485,10 +486,8 @@ private fun AiCommandPanel(
    selectedImageUris = (selectedImageUris + accepted).distinct().take(4)
   }
  }
- var historyQuery by remember(snapshot.selectedChatId) { mutableStateOf("") }
  var expanded by remember { mutableStateOf(false) }
  var chatListOpen by remember { mutableStateOf(false) }
- var historyOpen by remember { mutableStateOf(false) }
  var menuOpen by remember { mutableStateOf(false) }
  var renameOpen by remember { mutableStateOf(false) }
  var deleteCandidate by remember { mutableStateOf<AiConversation?>(null) }
@@ -612,7 +611,26 @@ private fun AiCommandPanel(
         }
        }
       }
-      if(snapshot.busy)item { Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){CircularProgressIndicator(Modifier.size(15.dp),strokeWidth=2.dp,color=AppGreen);Text(snapshot.status,color=AppMuted,fontSize=11.sp)} }
+      if(snapshot.busy)item {
+       Column(
+        Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=3.dp),
+        verticalArrangement=Arrangement.spacedBy(3.dp)
+       ) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+         CircularProgressIndicator(Modifier.size(15.dp),strokeWidth=2.dp,color=AppGreen)
+         Text("ZeroClaw düşünüyor…",color=AppMuted,fontSize=11.sp)
+        }
+        snapshot.taskEvents.takeLast(2).forEach { event ->
+         Text(
+          "${event.type.uppercase()} · ${event.message.take(100)}",
+          Modifier.padding(start=23.dp).fillMaxWidth(),
+          color=if(event.type=="error")Color(0xFFB54747) else AppMuted,
+          fontSize=11.sp,
+          maxLines=1
+         )
+        }
+       }
+      }
      }
      val lastContentIndex = (messageState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
      if (messageState.layoutInfo.totalItemsCount > 2 && messageState.firstVisibleItemIndex < lastContentIndex - 1) {
@@ -623,25 +641,6 @@ private fun AiCommandPanel(
        contentColor=AppGreen,
        elevation=androidx.compose.material3.FloatingActionButtonDefaults.elevation(3.dp)
       ) { Text("⌄",fontSize=23.sp,fontWeight=FontWeight.Bold) }
-     }
-    }
-    if(snapshot.taskEvents.isNotEmpty()) {
-     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-      Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-       Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Text("Canlı ZeroClaw işlemleri",Modifier.weight(1f),color=Ink,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
-        Text("WS · ${snapshot.taskEvents.size}",color=AppGreen,fontSize=9.sp)
-       }
-       androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=150.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        items(snapshot.taskEvents.takeLast(30),key={it.id}) { event ->
-         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-          Text(event.time,color=AppMuted,fontSize=9.sp)
-          Text(event.type.uppercase(),color=if(event.type=="error")Color(0xFFB54747) else AppGreen,fontSize=9.sp,fontWeight=FontWeight.SemiBold)
-          Text(event.message,color=Ink,fontSize=10.sp,modifier=Modifier.weight(1f))
-         }
-        }
-       }
-      }
      }
     }
     selectedImageUris.isNotEmpty().let {
@@ -702,16 +701,28 @@ private fun AiCommandPanel(
        val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR")
        runCatching{speech.launch(intent)}.onFailure{Toast.makeText(context,"Sesli yazma bu cihazda kullanılamıyor.",Toast.LENGTH_SHORT).show()}
       },contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=4.dp)){Text("🎙",fontSize=16.sp)}
-      Button(
-       onClick={
-        onSend(profile,prompt.trim(),selectedImageUris)
-        prompt=""
-        selectedImageUris=emptyList()
-       },
-       enabled=profile!=null&&(prompt.isNotBlank()||selectedImageUris.isNotEmpty())&&!snapshot.busy,
-       shape=RoundedCornerShape(13.dp),
-       contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=13.dp,vertical=9.dp)
-      ){Text("➤",color=Color.White)}
+      if(snapshot.busy) {
+       Button(
+        onClick={onCancelTask(snapshot.selectedTaskId.orEmpty())},
+        enabled=profile!=null,
+        modifier=Modifier.heightIn(min=42.dp),
+        shape=RoundedCornerShape(13.dp),
+        colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB54747),contentColor=Color.White),
+        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=10.dp,vertical=9.dp)
+       ) { Text("Durdur",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
+      } else {
+       Button(
+        onClick={
+         onSend(profile,prompt.trim(),selectedImageUris)
+         prompt=""
+         selectedImageUris=emptyList()
+        },
+        enabled=profile!=null&&(prompt.isNotBlank()||selectedImageUris.isNotEmpty()),
+        modifier=Modifier.heightIn(min=42.dp),
+        shape=RoundedCornerShape(13.dp),
+        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=13.dp,vertical=9.dp)
+       ){Text("➤",color=Color.White)}
+      }
      }
     }
      }
