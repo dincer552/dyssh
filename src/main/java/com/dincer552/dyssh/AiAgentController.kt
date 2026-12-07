@@ -147,6 +147,7 @@ class AiAgentController(
     )
     private var requestSequence = 0L
     private var messageSequence = 0L
+    private var conversationLoadGeneration = 0L
     private var snapshot = Snapshot(
         chats = readChats(),
         selectedChatId = prefs.getString("selected_chat_id", null),
@@ -180,12 +181,19 @@ class AiAgentController(
         loadConversation(selectedId)
     }
 
-    fun createChat() {
+    private fun resetGatewayForChatSwitch() {
+        conversationLoadGeneration++
         gatewayClient?.close()
         gatewaySocketConnected = false
         gatewayConnecting = false
         gatewaySessionId = null
         gatewayConnectCallbacks.clear()
+        pendingGatewayTaskId = null
+        gatewayStreamingAnswer = StringBuilder()
+    }
+
+    fun createChat() {
+        resetGatewayForChatSwitch()
         val chat = AiConversation(
             id = UUID.randomUUID().toString(),
             title = "Yeni task",
@@ -338,13 +346,14 @@ class AiAgentController(
         gatewayStreamingAnswer = StringBuilder()
         ensureGatewayConnected(chatId) { result ->
             result.onSuccess {
+                if (snapshot.selectedChatId != chatId || gatewaySessionId != chatId) return@onSuccess
                 if (imageUris.isNotEmpty()) {
                     val token = gatewayToken
                     if (token.isNullOrBlank()) {
                         pendingGatewayTaskId = null
                         update(status = "Resim yüklemek için ZeroClaw oturum anahtarı bulunamadı.", busy = false)
                     } else {
-                        uploadImagesAndSend(prompt, imageUris, token)
+                        uploadImagesAndSend(chatId, prompt, imageUris, token)
                     }
                 } else if (gatewayClient?.sendMessage(prompt) != true) {
                     pendingGatewayTaskId = null
@@ -364,7 +373,7 @@ class AiAgentController(
         }
     }
 
-    private fun uploadImagesAndSend(prompt: String, imageUris: List<Uri>, token: String) {
+    private fun uploadImagesAndSend(chatId: String, prompt: String, imageUris: List<Uri>, token: String) {
         val client = gatewayClient
         if (client == null) {
             pendingGatewayTaskId = null
@@ -373,11 +382,13 @@ class AiAgentController(
         }
 
         fun fail(error: Throwable) {
+            if (snapshot.selectedChatId != chatId || gatewaySessionId != chatId) return
             pendingGatewayTaskId = null
             update(status = "Resim ZeroClaw'a yüklenemedi: ${error.message ?: "bilinmeyen hata"}", busy = false)
         }
 
         fun uploadAt(index: Int, markers: List<String>) {
+            if (snapshot.selectedChatId != chatId || gatewaySessionId != chatId) return
             if (index >= imageUris.size) {
                 val wireContent = listOf(prompt, markers.joinToString("\n"))
                     .filter { it.isNotBlank() }
@@ -416,6 +427,7 @@ class AiAgentController(
                         onSuccess = { bytes ->
                             client.uploadImage(bytes, token) { uploadResult ->
                                 handler.post {
+                                    if (snapshot.selectedChatId != chatId || gatewaySessionId != chatId) return@post
                                     uploadResult.fold(
                                         onSuccess = { marker -> uploadAt(index + 1, markers + marker) },
                                         onFailure = ::fail
@@ -544,12 +556,15 @@ class AiAgentController(
     }
 
     private fun loadConversation(chatId: String) {
-        gatewayClient?.close();gatewaySocketConnected=false;gatewayConnecting=false;gatewaySessionId=null;gatewayConnectCallbacks.clear()
+        resetGatewayForChatSwitch()
+        val loadGeneration = conversationLoadGeneration
         update(historyLoading=true,status="ZeroClaw sohbet geçmişi yükleniyor…")
         ensureGatewayToken { result ->
             result.onSuccess { token ->
                 gatewayClient?.getMessages(chatId,token){ response ->
-                    handler.post { response.onSuccess { json ->
+                    handler.post {
+                        if (loadGeneration != conversationLoadGeneration || snapshot.selectedChatId != chatId) return@post
+                        response.onSuccess { json ->
                         val messages = parseHistory(json.optJSONArray("messages"))
                         val tasks = buildTasks(messages)
                         val firstPrompt = messages.firstOrNull { it.role == "user" }?.content.orEmpty()
@@ -568,9 +583,14 @@ class AiAgentController(
                         update(chats=chats,messages=messages,tasks=tasks,selectedTaskId=tasks.lastOrNull()?.id,
                             taskEvents=emptyList(),checkpoints=emptyList(),hasOlderMessages=false,olderMessagesCursor=null,
                             historyLoading=false,status="ZeroClaw task hazır · Native WebSocket",busy=false)
-                    }.onFailure{error->update(historyLoading=false,status=friendlyError(error),busy=false)} }
+                    }.onFailure{error->update(historyLoading=false,status=friendlyError(error),busy=false)}
+                    }
                 }
-            }.onFailure{error->update(historyLoading=false,status=friendlyError(error),busy=false)}
+            }.onFailure{error->
+                if (loadGeneration == conversationLoadGeneration && snapshot.selectedChatId == chatId) {
+                    update(historyLoading=false,status=friendlyError(error),busy=false)
+                }
+            }
         }
     }
 
@@ -593,22 +613,37 @@ class AiAgentController(
         gatewayConnectCallbacks.clear();gatewayConnectCallbacks+=completion
         ensureGatewayToken { tokenResult ->
             tokenResult.onSuccess { token ->
+                if (gatewaySessionId != sessionId || snapshot.selectedChatId != sessionId) return@onSuccess
                 val client=gatewayClient
                 if(client==null){finishGatewayConnect(Result.failure(IOException("ZeroClaw istemcisi oluşturulamadı.")));return@onSuccess}
                 client.open(sessionId,token,object:WebSocketListener(){
                     override fun onOpen(webSocket:WebSocket,response:Response){
+                        if (gatewaySessionId != sessionId || snapshot.selectedChatId != sessionId) {
+                            webSocket.close(1000, "Stale DYSSH session")
+                            return
+                        }
                         client.sendConnectFrame(sessionId)
-                        handler.post{gatewaySocketConnected=true;gatewayConnecting=false;finishGatewayConnect(Result.success(token));update(status="ZeroClaw WebSocket bağlı.")}
+                        handler.post{
+                            if (gatewaySessionId != sessionId || snapshot.selectedChatId != sessionId) return@post
+                            gatewaySocketConnected=true;gatewayConnecting=false;finishGatewayConnect(Result.success(token));update(status="ZeroClaw WebSocket bağlı.")
+                        }
                     }
-                    override fun onMessage(webSocket:WebSocket,text:String){handler.post{handleGatewayFrame(text)}}
+                    override fun onMessage(webSocket:WebSocket,text:String){handler.post{
+                        if (gatewaySessionId == sessionId && snapshot.selectedChatId == sessionId) handleGatewayFrame(sessionId,text)
+                    }}
                     override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?){
-                        handler.post{gatewaySocketConnected=false;gatewayConnecting=false;finishGatewayConnect(Result.failure(IOException("ZeroClaw WebSocket bağlantısı başarısız: "+(t.message?:"bilinmeyen hata"),t)));update(status=friendlyError(t),busy=false)}
+                        handler.post{
+                            if (gatewaySessionId != sessionId || snapshot.selectedChatId != sessionId) return@post
+                            gatewaySocketConnected=false;gatewayConnecting=false;finishGatewayConnect(Result.failure(IOException("ZeroClaw WebSocket bağlantısı başarısız: "+(t.message?:"bilinmeyen hata"),t)));update(status=friendlyError(t),busy=false)
+                        }
                     }
                     override fun onClosed(webSocket:WebSocket,code:Int,reason:String){
-                        handler.post{gatewaySocketConnected=false;if(gatewaySessionId==sessionId)update(status="ZeroClaw WebSocket bağlantısı kapandı.")}
+                        handler.post{if(gatewaySessionId==sessionId && snapshot.selectedChatId==sessionId){gatewaySocketConnected=false;update(status="ZeroClaw WebSocket bağlantısı kapandı.")}}
                     }
                 })
-            }.onFailure{error->finishGatewayConnect(Result.failure(error))}
+            }.onFailure{error->
+                if (gatewaySessionId == sessionId && snapshot.selectedChatId == sessionId) finishGatewayConnect(Result.failure(error))
+            }
         }
     }
 
@@ -627,7 +662,8 @@ class AiAgentController(
         update(taskEvents = (snapshot.taskEvents + event).takeLast(80))
     }
 
-    private fun handleGatewayFrame(raw:String){
+    private fun handleGatewayFrame(sessionId: String, raw:String){
+        if (gatewaySessionId != sessionId || snapshot.selectedChatId != sessionId) return
         val frame=runCatching{JSONObject(raw)}.getOrNull()?:return
         when(frame.optString("type")){
             "session_start","connected"->{
@@ -977,6 +1013,7 @@ class AiAgentController(
     override fun onDiagnostic(message: String) = Unit
 
     fun close() {
+        conversationLoadGeneration++
         gatewayClient?.close()
         gatewaySocketConnected = false
         gatewayConnecting = false
