@@ -651,7 +651,7 @@ private fun AiCommandPanel(
     Surface(color=Color.White,shape=RoundedCornerShape(17.dp),shadowElevation=2.dp,border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Row(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
       androidx.compose.material3.IconButton(
-       onClick={ { imagePicker.launch(arrayOf("image/*")) } },
+       onClick={ imagePicker.launch(arrayOf("image/*")) },
        enabled=!snapshot.busy,
        modifier=Modifier.size(42.dp)
       ) {
