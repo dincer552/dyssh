@@ -10,21 +10,26 @@ class AiAgentHistoryTest {
 
     @Test
     fun hidesSyntheticAgentContinuationFromUserHistory() {
-        assertTrue(isSyntheticAgentContinuationPrompt("user", generatedContinuation))
+        assertTrue(isSyntheticHistoryMessage("user", generatedContinuation))
+    }
+
+    @Test
+    fun hidesContextWindowPlaceholderFromUserHistory() {
+        assertTrue(isSyntheticHistoryMessage("user", "[earlier turns omitted to fit the context window]"))
     }
 
     @Test
     fun preservesOrdinaryUserMessages() {
-        assertFalse(isSyntheticAgentContinuationPrompt("user", "Please inspect the latest APK release."))
+        assertFalse(isSyntheticHistoryMessage("user", "Please inspect the latest APK release."))
     }
 
     @Test
     fun doesNotHideAssistantMessages() {
-        assertFalse(isSyntheticAgentContinuationPrompt("assistant", generatedContinuation))
+        assertFalse(isSyntheticHistoryMessage("assistant", generatedContinuation))
     }
 
     @Test
     fun requiresWholeMessageMatch() {
-        assertFalse(isSyntheticAgentContinuationPrompt("user", "$generatedContinuation Additional text"))
+        assertFalse(isSyntheticHistoryMessage("user", "$generatedContinuation Additional text"))
     }
 }

@@ -91,8 +91,15 @@ private val SYNTHETIC_AGENT_CONTINUATION_PROMPT = Regex(
     """^Agent exceeded maximum tool iterations \(\d+\)\. Please provide your best answer based on the work completed so far\. Summarize what you accomplished and what remains to be done\.$"""
 )
 
-internal fun isSyntheticAgentContinuationPrompt(role: String, content: String): Boolean =
-    role == "user" && SYNTHETIC_AGENT_CONTINUATION_PROMPT.matches(content.trim())
+private const val SYNTHETIC_CONTEXT_PLACEHOLDER =
+    "[earlier turns omitted to fit the context window]"
+
+internal fun isSyntheticHistoryMessage(role: String, content: String): Boolean {
+    if (role != "user") return false
+    val normalized = content.trim()
+    return SYNTHETIC_AGENT_CONTINUATION_PROMPT.matches(normalized) ||
+        normalized == SYNTHETIC_CONTEXT_PLACEHOLDER
+}
 
 private fun JSONObject.optLongOrNull(key: String): Long? {
     if (!has(key) || isNull(key)) return null
@@ -741,7 +748,7 @@ class AiAgentController(
             val content = item.optString("content").ifBlank { item.optString("text") }
             if (role !in setOf("user", "assistant") || content.isBlank()) continue
             // ZeroClaw's tool-iteration fallback is an internal continuation instruction, not a user turn.
-            if (isSyntheticAgentContinuationPrompt(role, content)) continue
+            if (isSyntheticHistoryMessage(role, content)) continue
             if (role == "user") turnId = UUID.randomUUID().toString()
             result += AiChatMessage(
                 id = UUID.randomUUID().toString(),
