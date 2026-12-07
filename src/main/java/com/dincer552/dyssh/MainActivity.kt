@@ -50,6 +50,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
@@ -623,33 +625,6 @@ private fun AiCommandPanel(
       ) { Text("⌄",fontSize=23.sp,fontWeight=FontWeight.Bold) }
      }
     }
-    if(snapshot.tasks.isNotEmpty()) {
-     val active=snapshot.tasks.count{it.status in setOf("queued","running","resuming")}
-     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-      Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-       Row(Modifier.fillMaxWidth().clickable{historyOpen=!historyOpen},verticalAlignment=Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)){Text("İstek geçmişi",color=Ink,fontSize=11.sp,fontWeight=FontWeight.SemiBold);Text("${snapshot.tasks.size} mesaj çifti · $active etkin",color=AppMuted,fontSize=9.sp)}
-        Text(if(historyOpen)"Gizle ▴" else "Göster ▾",color=AppGreen,fontSize=10.sp)
-       }
-       if(historyOpen) {
-        androidx.compose.material3.HorizontalDivider(color=Line)
-        OutlinedTextField(value=historyQuery,onValueChange={historyQuery=it.take(120)},modifier=Modifier.fillMaxWidth(),label={Text("Yüklenen geçmişte ara")},singleLine=true)
-        val matches=snapshot.tasks.asReversed().filter { task -> historyQuery.isBlank() || task.prompt.contains(historyQuery,true) || task.reply.contains(historyQuery,true) }.take(8)
-        matches.forEachIndexed { i,task ->
-         Row(Modifier.fillMaxWidth().clickable{onSelectTask(task.id)}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-          Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(8.dp)){Text("${snapshot.tasks.size-i}",Modifier.padding(horizontal=7.dp,vertical=4.dp),color=AppGreen,fontSize=9.sp,fontWeight=FontWeight.Bold)}
-          Text(task.prompt,Modifier.weight(1f),color=Ink,fontSize=10.sp,maxLines=2)
-          Text(taskBadgeLabel(task),color=if(task.status=="completed")AppGreen else Color(0xFF936A25),fontSize=9.sp)
-         }
-         if(task.id==snapshot.selectedTaskId) {
-          Text("Durum: ${task.progress.ifBlank{taskBadgeLabel(task)}}",Modifier.padding(start=30.dp),color=AppMuted,fontSize=9.sp)
-          if(task.reply.isNotBlank()) Text(task.reply,Modifier.padding(start=30.dp),color=Ink,fontSize=10.sp,maxLines=3)
-         }
-        }
-       }
-      }
-     }
-    }
     if(snapshot.taskEvents.isNotEmpty()) {
      Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
       Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -669,6 +644,47 @@ private fun AiCommandPanel(
       }
      }
     }
+    selectedImageUris.isNotEmpty().let {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            selectedImageUris.forEachIndexed { index, uri ->
+                Row(
+                    modifier = Modifier.padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Image,
+                        contentDescription = null,
+                        tint = AppGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        "Resim ${index + 1}",
+                        color = AppMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(
+                        onClick = { selectedImageUris = selectedImageUris.filterNot { it == uri } },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Resmi kaldır",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+
     Surface(color=Color.White,shape=RoundedCornerShape(17.dp),shadowElevation=2.dp,border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Row(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
       androidx.compose.material3.IconButton(
@@ -680,18 +696,6 @@ private fun AiCommandPanel(
       }
       Box(Modifier.weight(1f).heightIn(min=40.dp,max=100.dp),contentAlignment=Alignment.CenterStart) {
        if(prompt.isEmpty() && selectedImageUris.isEmpty())Text("Mesajını yaz…",color=AppMuted,fontSize=14.sp)
-       if(selectedImageUris.isNotEmpty()) {
-        Row(Modifier.align(Alignment.TopStart).padding(top=1.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-         selectedImageUris.forEachIndexed { index, uri ->
-          Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(8.dp)) {
-           Row(Modifier.padding(horizontal=6.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("Resim ${index+1}",color=AppGreen,fontSize=9.sp)
-            Text(" ×",Modifier.clickable { selectedImageUris=selectedImageUris.filterNot { it==uri } },color=Color(0xFFB54747),fontSize=11.sp)
-           }
-          }
-         }
-        }
-       }
        androidx.compose.foundation.text.BasicTextField(prompt,{prompt=it},Modifier.fillMaxWidth().padding(vertical=7.dp),textStyle=androidx.compose.ui.text.TextStyle(color=Ink,fontSize=14.sp),maxLines=5)
       }
       TextButton(onClick={
