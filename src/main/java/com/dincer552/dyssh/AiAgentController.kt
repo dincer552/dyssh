@@ -88,7 +88,7 @@ data class AgentRuntimeStatus(
 )
 
 private val SYNTHETIC_AGENT_CONTINUATION_PROMPT = Regex(
-    """^Agent exceeded maximum tool iterations \\(\\d+\\)\\. Please provide your best answer based on the work completed so far\\. Summarize what you accomplished and what remains to be done\\.$"""
+    """^Agent exceeded maximum tool iterations \(\d+\)\. Please provide your best answer based on the work completed so far\. Summarize what you accomplished and what remains to be done\.$"""
 )
 
 internal fun isSyntheticAgentContinuationPrompt(role: String, content: String): Boolean =
