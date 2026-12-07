@@ -540,11 +540,32 @@ private fun AiCommandPanel(
      Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
      if(!wideLayout) {
     Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-     Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=6.dp)) {
-      Row(Modifier.fillMaxWidth().clickable { chatListOpen=!chatListOpen },verticalAlignment=Alignment.CenterVertically) {
-       Column(Modifier.weight(1f)){Text(selectedChat?.title?:"Yeni task",color=Ink,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1);Text("${snapshot.chats.size} task · ${snapshot.messages.size} mesaj",color=AppMuted,fontSize=10.sp)}
-       TextButton(onClick=onCreateChat){Text("+ Task",color=AppGreen)}
-       Text(if(chatListOpen)"▴" else "▾",color=AppMuted)
+     Column(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+       Button(
+        onClick={chatListOpen=!chatListOpen},
+        modifier=Modifier.weight(1f).heightIn(min=54.dp),
+        shape=RoundedCornerShape(12.dp),
+        colors=ButtonDefaults.buttonColors(containerColor=AppGreen,contentColor=Color.White),
+        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=12.dp,vertical=7.dp)
+       ) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+          Text(selectedChat?.title?:"Task seç",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)
+          Text("${snapshot.chats.size} task · ${snapshot.messages.size} mesaj",color=Color.White.copy(alpha=.9f),fontSize=10.sp,maxLines=1)
+         }
+         Text(if(chatListOpen)"▲" else "▼",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Black)
+        }
+       }
+       Button(
+        onClick=onCreateChat,
+        modifier=Modifier.heightIn(min=54.dp),
+        shape=RoundedCornerShape(12.dp),
+        colors=ButtonDefaults.buttonColors(containerColor=AppGreen,contentColor=Color.White),
+        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=15.dp,vertical=8.dp)
+       ) {
+        Text("+ Task",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
+       }
       }
       if(chatListOpen) {
        androidx.compose.material3.HorizontalDivider(color=Line)
