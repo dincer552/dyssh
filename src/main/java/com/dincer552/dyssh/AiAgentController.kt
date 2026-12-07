@@ -15,6 +15,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.ByteArrayOutputStream
 import java.util.PriorityQueue
 import java.util.UUID
 import java.text.SimpleDateFormat
@@ -299,32 +300,136 @@ class AiAgentController(
         loadConversation(chatId)
     }
 
-    fun send(server: SshServerProfile?, text: String) {
-        val prompt=text.trim()
-        if(prompt.isEmpty() || snapshot.busy) return
-        if(prompt.toByteArray(Charsets.UTF_8).size>MAX_PROMPT_BYTES){update(status="Mesaj 10 KB sınırını aşıyor.",busy=false);return}
-        val chatId=snapshot.selectedChatId ?: run { createChat(); return }
+    fun send(server: SshServerProfile?, text: String, imageUris: List<Uri> = emptyList()) {
+        val prompt = text.trim()
+        if ((prompt.isEmpty() && imageUris.isEmpty()) || snapshot.busy) return
+        if (prompt.toByteArray(Charsets.UTF_8).size > MAX_PROMPT_BYTES) {
+            update(status = "Mesaj 10 KB sınırını aşıyor.", busy = false)
+            return
+        }
+        val chatId = snapshot.selectedChatId ?: run { createChat(); return }
         update(taskEvents = emptyList())
-        profile=server ?: profile
-        val taskId=UUID.randomUUID().toString()
-        val userMessage=AiChatMessage(UUID.randomUUID().toString(),taskId,"user",prompt,false,++messageSequence)
-        update(messages=snapshot.messages+userMessage,
-            tasks=snapshot.tasks+AiTask(taskId,prompt,"running","ZeroClaw","ZeroClaw WebSocket yanıtı bekleniyor…",1,null,"",""),
-            selectedTaskId=taskId,taskEvents=emptyList(),checkpoints=emptyList(),
-            status="ZeroClaw WebSocket üzerinden NVIDIA NIM'e bağlanıyor…",busy=true)
-        pendingGatewayTaskId=taskId
-        gatewayStreamingAnswer=StringBuilder()
-        ensureGatewayConnected(chatId){ result ->
-            result.onSuccess {
-                if(gatewayClient?.sendMessage(prompt)!=true){
-                    pendingGatewayTaskId=null
-                    update(status="ZeroClaw WebSocket mesajı gönderilemedi.",busy=false)
-                } else update(status="ZeroClaw görev üzerinde çalışıyor…",busy=true)
-            }.onFailure { error ->
-                pendingGatewayTaskId=null
-                update(tasks=snapshot.tasks.filterNot{it.id==taskId},selectedTaskId=null,status=friendlyError(error),busy=false)
+        profile = server ?: profile
+        val taskId = UUID.randomUUID().toString()
+        val displayPrompt = buildString {
+            if (prompt.isNotBlank()) append(prompt)
+            if (imageUris.isNotEmpty()) {
+                if (isNotEmpty()) append("\n")
+                append("📎 ${imageUris.size} resim eklendi")
             }
         }
+        val userMessage = AiChatMessage(
+            UUID.randomUUID().toString(), taskId, "user", displayPrompt, false, ++messageSequence
+        )
+        update(
+            messages = snapshot.messages + userMessage,
+            tasks = snapshot.tasks + AiTask(
+                taskId, displayPrompt, "running", "ZeroClaw",
+                "ZeroClaw WebSocket yanıtı bekleniyor…", 1, null, "", ""
+            ),
+            selectedTaskId = taskId,
+            taskEvents = emptyList(),
+            checkpoints = emptyList(),
+            status = if (imageUris.isEmpty()) "ZeroClaw WebSocket üzerinden NVIDIA NIM'e bağlanıyor…"
+                else "Resimler ZeroClaw'a yükleniyor…",
+            busy = true
+        )
+        pendingGatewayTaskId = taskId
+        gatewayStreamingAnswer = StringBuilder()
+        ensureGatewayConnected(chatId) { result ->
+            result.onSuccess {
+                if (imageUris.isNotEmpty()) {
+                    val token = gatewayToken
+                    if (token.isNullOrBlank()) {
+                        pendingGatewayTaskId = null
+                        update(status = "Resim yüklemek için ZeroClaw oturum anahtarı bulunamadı.", busy = false)
+                    } else {
+                        uploadImagesAndSend(prompt, imageUris, token)
+                    }
+                } else if (gatewayClient?.sendMessage(prompt) != true) {
+                    pendingGatewayTaskId = null
+                    update(status = "ZeroClaw WebSocket mesajı gönderilemedi.", busy = false)
+                } else {
+                    update(status = "ZeroClaw görev üzerinde çalışıyor…", busy = true)
+                }
+            }.onFailure { error ->
+                pendingGatewayTaskId = null
+                update(
+                    tasks = snapshot.tasks.filterNot { it.id == taskId },
+                    selectedTaskId = null,
+                    status = friendlyError(error),
+                    busy = false
+                )
+            }
+        }
+    }
+
+    private fun uploadImagesAndSend(prompt: String, imageUris: List<Uri>, token: String) {
+        val client = gatewayClient
+        if (client == null) {
+            pendingGatewayTaskId = null
+            update(status = "ZeroClaw bağlantısı resim yükleme sırasında kapandı.", busy = false)
+            return
+        }
+
+        fun fail(error: Throwable) {
+            pendingGatewayTaskId = null
+            update(status = "Resim ZeroClaw'a yüklenemedi: ${error.message ?: "bilinmeyen hata"}", busy = false)
+        }
+
+        fun uploadAt(index: Int, markers: List<String>) {
+            if (index >= imageUris.size) {
+                val wireContent = listOf(prompt, markers.joinToString("\n"))
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n")
+                if (client.sendMessage(wireContent)) {
+                    update(status = "Resimler eklendi; ZeroClaw görev üzerinde çalışıyor…", busy = true)
+                } else {
+                    fail(IOException("ZeroClaw WebSocket mesajı gönderilemedi."))
+                }
+                return
+            }
+
+            val uri = imageUris[index]
+            Thread({
+                val bytesResult = runCatching {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Seçilen resim okunamadı.")
+                    input.use { stream ->
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(8 * 1024)
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > MAX_IMAGE_UPLOAD_BYTES) {
+                                throw IOException("Bir resim 20 MB sınırını aşıyor.")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }.also { data ->
+                        if (data.isEmpty()) throw IOException("Seçilen resim boş.")
+                    }
+                }
+                handler.post {
+                    bytesResult.fold(
+                        onSuccess = { bytes ->
+                            client.uploadImage(bytes, token) { uploadResult ->
+                                handler.post {
+                                    uploadResult.fold(
+                                        onSuccess = { marker -> uploadAt(index + 1, markers + marker) },
+                                        onFailure = ::fail
+                                    )
+                                }
+                            }
+                        },
+                        onFailure = ::fail
+                    )
+                }
+            }, "DYSSH-ImageUpload").start()
+        }
+
+        uploadAt(0, emptyList())
     }
 
     fun refreshAgentStatus() {
@@ -884,6 +989,7 @@ class AiAgentController(
 
     companion object {
         private const val MAX_PROMPT_BYTES = 10_000
+        private const val MAX_IMAGE_UPLOAD_BYTES = 20 * 1024 * 1024
         private const val HISTORY_PAGE_SIZE = 12
         private const val RESPONSE_TIMEOUT_MS = 300_000
         private const val CHATS_KEY = "zeroclaw_chat_metadata"
