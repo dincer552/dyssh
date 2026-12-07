@@ -110,6 +110,46 @@ class ZeroClawGatewayClient(
     fun sendMessage(content: String): Boolean =
         socket?.send(JSONObject().put("type", "message").put("content", content).toString()) == true
 
+    /**
+     * Upload an image to ZeroClaw's authenticated multimodal upload endpoint.
+     * The returned [IMAGE:...] marker is then embedded in the next WS message.
+     */
+    fun uploadImage(
+        imageBytes: ByteArray,
+        token: String,
+        completion: (Result<String>) -> Unit
+    ) {
+        val request = Request.Builder()
+            .url("$BASE_URL/api/upload?agent=ops")
+            .header("Authorization", "Bearer $token")
+            .post(imageBytes.toRequestBody("application/octet-stream".toMediaType()))
+            .build()
+        http.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                completion(Result.failure(e))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    val payload = runCatching { JSONObject(it.body?.string().orEmpty()) }.getOrNull()
+                    if (!it.isSuccessful) {
+                        val message = payload?.optString("message")
+                            ?.takeIf(String::isNotBlank)
+                            ?: "ZeroClaw resim yükleme HTTP ${it.code} hatası verdi."
+                        completion(Result.failure(IOException(message)))
+                        return
+                    }
+                    val marker = payload?.optString("marker")?.takeIf(String::isNotBlank)
+                    if (marker == null) {
+                        completion(Result.failure(IOException("ZeroClaw resim yükleme yanıtı geçersiz.")))
+                    } else {
+                        completion(Result.success(marker))
+                    }
+                }
+            }
+        })
+    }
+
     fun sendApprovalResponse(requestId: String, decision: String) {
         socket?.send(JSONObject()
             .put("type", "approval_response")
