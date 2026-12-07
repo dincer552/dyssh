@@ -48,6 +48,9 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -471,6 +474,14 @@ private fun AiCommandPanel(
  val wideLayout=context.resources.configuration.screenWidthDp>=840
  val clipboard=LocalClipboardManager.current
  var prompt by remember { mutableStateOf("") }
+ var selectedImageUris by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+ val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+  if (uris.isNotEmpty()) {
+   val accepted = uris.take(4)
+   accepted.forEach { uri -> runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+   selectedImageUris = (selectedImageUris + accepted).distinct().take(4)
+  }
+ }
  var historyQuery by remember(snapshot.selectedChatId) { mutableStateOf("") }
  var expanded by remember { mutableStateOf(false) }
  var chatListOpen by remember { mutableStateOf(false) }
@@ -480,6 +491,7 @@ private fun AiCommandPanel(
  var deleteCandidate by remember { mutableStateOf<AiConversation?>(null) }
  var restartOpen by remember { mutableStateOf(false) }
  var connectionSettingsOpen by remember { mutableStateOf(false) }
+ val scrollToLatest = { if (snapshot.messages.isNotEmpty()) { kotlinx.coroutines.MainScope().launch { messageState.animateScrollToItem(snapshot.messages.lastIndex) } } }
  var renameText by remember(snapshot.selectedChatId) { mutableStateOf(snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }?.title.orEmpty()) }
  val selectedChat=snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }
  val latestAnswer=snapshot.messages.lastOrNull { it.role=="assistant" }?.content
@@ -622,18 +634,66 @@ private fun AiCommandPanel(
       }
      }
     }
+    Box(Modifier.fillMaxWidth()) {
+     if (snapshot.messages.isNotEmpty() && messageState.firstVisibleItemIndex < snapshot.messages.lastIndex - 1) {
+      androidx.compose.material3.FloatingActionButton(
+       onClick=scrollToLatest,
+       modifier=Modifier.align(Alignment.TopEnd).padding(end=8.dp, bottom=8.dp).size(42.dp),
+       containerColor=Color.White, contentColor=AppGreen, elevation=androidx.compose.material3.FloatingActionButtonDefaults.elevation(3.dp)
+      ) { Text("⌄",fontSize=23.sp,fontWeight=FontWeight.Bold) }
+     }
+    }
     Surface(color=Color.White,shape=RoundedCornerShape(17.dp),shadowElevation=2.dp,border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
      Row(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-      TextButton(onClick=onCreateChat,contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=7.dp)){Text("+",color=AppGreen,fontSize=20.sp)}
+      var attachmentMenuOpen by remember { mutableStateOf(false) }
+      Box {
+       androidx.compose.material3.IconButton(onClick={attachmentMenuOpen=true},modifier=Modifier.size(42.dp)) {
+        Text("+",color=AppGreen,fontSize=25.sp,fontWeight=FontWeight.Medium)
+       }
+       DropdownMenu(expanded=attachmentMenuOpen,onDismissRequest={attachmentMenuOpen=false}) {
+        DropdownMenuItem(text={Text("Fotoğraf / resim ekle")},onClick={attachmentMenuOpen=false;imagePicker.launch(arrayOf("image/*"))})
+        DropdownMenuItem(text={Text("Yeni sohbet oluştur")},onClick={attachmentMenuOpen=false;onCreateChat()})
+       }
+      }
       Box(Modifier.weight(1f).heightIn(min=40.dp,max=100.dp),contentAlignment=Alignment.CenterStart) {
-       if(prompt.isEmpty())Text("Mesajını yaz…",color=AppMuted,fontSize=14.sp)
+       if(prompt.isEmpty() && selectedImageUris.isEmpty())Text("Mesajını yaz…",color=AppMuted,fontSize=14.sp)
+       if(selectedImageUris.isNotEmpty()) {
+        Row(Modifier.align(Alignment.TopStart).padding(top=1.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+         selectedImageUris.forEachIndexed { index, uri ->
+          Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(8.dp)) {
+           Row(Modifier.padding(horizontal=6.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text("Resim ${index+1}",color=AppGreen,fontSize=9.sp)
+            Text(" ×",Modifier.clickable { selectedImageUris=selectedImageUris.filterNot { it==uri } },color=Color(0xFFB54747),fontSize=11.sp)
+           }
+          }
+         }
+        }
+       }
        androidx.compose.foundation.text.BasicTextField(prompt,{prompt=it},Modifier.fillMaxWidth().padding(vertical=7.dp),textStyle=androidx.compose.ui.text.TextStyle(color=Ink,fontSize=14.sp),maxLines=5)
       }
       TextButton(onClick={
        val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR")
        runCatching{speech.launch(intent)}.onFailure{Toast.makeText(context,"Sesli yazma bu cihazda kullanılamıyor.",Toast.LENGTH_SHORT).show()}
       },contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=4.dp)){Text("🎙",fontSize=16.sp)}
-      Button(onClick={onSend(profile,prompt);prompt=""},enabled=profile!=null&&prompt.isNotBlank()&&!snapshot.busy,shape=RoundedCornerShape(13.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=13.dp,vertical=9.dp)){Text("➤",color=Color.White)}
+      Button(
+       onClick={
+        val text = buildString {
+         append(prompt.trim())
+         if (selectedImageUris.isNotEmpty()) {
+          if (isNotEmpty()) append("\n\n")
+          append("[Attached image URI(s): ")
+          append(selectedImageUris.joinToString(","))
+          append("]")
+         }
+        }
+        onSend(profile,text)
+        prompt=""
+        selectedImageUris=emptyList()
+       },
+       enabled=profile!=null&&(prompt.isNotBlank()||selectedImageUris.isNotEmpty())&&!snapshot.busy,
+       shape=RoundedCornerShape(13.dp),
+       contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=13.dp,vertical=9.dp)
+      ){Text("➤",color=Color.White)}
      }
     }
      }
