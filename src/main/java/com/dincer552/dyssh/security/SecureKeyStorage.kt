@@ -140,23 +140,15 @@ class SecureKeyStorage(private val context: Context) {
     fun deletePrivateKey(profileId: String) =
         !file(profileKeyFile(profileId)).exists() || file(profileKeyFile(profileId)).delete()
 
-    private fun gatewayTokenFile(profileId: String): String {
-        require(profileId.matches(Regex("[a-fA-F0-9-]{36}"))) { "Invalid profile identifier" }
-        return "gateway-$profileId.token.enc"
-    }
-
-    fun storeGatewayToken(profileId: String, token: String): Boolean {
-        val bytes = token.toByteArray(Charsets.UTF_8)
-        return try { store(gatewayTokenFile(profileId), bytes) } finally { bytes.fill(0) }
-    }
-
-    fun loadGatewayToken(profileId: String): String? =
-        load(gatewayTokenFile(profileId))?.let { bytes ->
-            try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) }
+    /** Removes only retired gateway-token files; SSH keys and known_hosts are preserved. */
+    @Synchronized
+    fun deleteAllGatewayTokens(): Boolean {
+        val files = directory.listFiles() ?: return true
+        val tokenFiles = files.filter {
+            it.isFile && it.name.matches(Regex("gateway-[a-fA-F0-9-]{36}\\.token\\.enc"))
         }
-
-    fun deleteGatewayToken(profileId: String): Boolean =
-        !file(gatewayTokenFile(profileId)).exists() || file(gatewayTokenFile(profileId)).delete()
+        return tokenFiles.all { it.delete() || !it.exists() }
+    }
 
     fun storeEncryptedProfileData(bytes: ByteArray): Boolean = try {
         store("profiles.enc", bytes)

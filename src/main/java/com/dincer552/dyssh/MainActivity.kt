@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import android.speech.RecognizerIntent
 import com.dincer552.dyssh.cost.AzureCostActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,47 +13,25 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -72,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dincer552.dyssh.security.SecureKeyStorage
 import com.dincer552.dyssh.security.SshKeyImportManager
 import com.dincer552.dyssh.ssh.AuthenticationMethod
 import com.dincer552.dyssh.ssh.SshServerProfile
@@ -199,17 +177,6 @@ private fun MainScreen(
     val store = remember { SshServerProfileStore(context) }
     val keyManager = remember { SshKeyImportManager(context.applicationContext) }
     var profiles by remember { mutableStateOf(store.all()) }
-    var aiSnapshot by remember { mutableStateOf(AiAgentController.Snapshot()) }
-    val aiController = remember {
-        AiAgentController(context) { next -> aiSnapshot = next }
-    }
-    LaunchedEffect(profiles.firstOrNull()?.id) {
-        aiController.resume(profiles.firstOrNull())
-        aiSnapshot = aiController.snapshot()
-    }
-    DisposableEffect(aiController) {
-        onDispose { aiController.close() }
-    }
     var editingProfile by remember { mutableStateOf<SshServerProfile?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<SshServerProfile?>(null) }
@@ -221,13 +188,21 @@ private fun MainScreen(
     var selectedTerminalFontSize by remember {
         mutableFloatStateOf(displayPreferences.getFloat("font_size", 24f).coerceIn(12f, 40f))
     }
-    val aiPreferences = remember {
-        context.getSharedPreferences("dyssh_ai", android.content.Context.MODE_PRIVATE)
-    }
-    var selectedAiFontSize by remember {
-        mutableFloatStateOf(aiPreferences.getFloat("answer_font_size", 15f).coerceIn(12f, 28f))
-    }
     LaunchedEffect(Unit) {
+        val migrationPreferences = context.getSharedPreferences("dyssh_migrations", android.content.Context.MODE_PRIVATE)
+        if (!migrationPreferences.getBoolean("remove_zeroclaw_data_v1", false)) {
+            val cleanupSucceeded = runCatching {
+                val preferencesRemoved = context.getSharedPreferences(
+                    "dyssh_ai", android.content.Context.MODE_PRIVATE
+                ).edit().clear().commit()
+                val gatewayTokensRemoved =
+                    SecureKeyStorage(context.applicationContext).deleteAllGatewayTokens()
+                preferencesRemoved && gatewayTokensRemoved
+            }.getOrDefault(false)
+            if (cleanupSucceeded) {
+                migrationPreferences.edit().putBoolean("remove_zeroclaw_data_v1", true).apply()
+            }
+        }
         store.migrateLegacyInstallIfNeeded()
         profiles = store.all()
     }
@@ -252,7 +227,7 @@ private fun MainScreen(
             VmMiniStatusBar(profile = profiles.firstOrNull())
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -307,26 +282,6 @@ private fun MainScreen(
                 Text("VM DURUMU  •  CPU / RAM / DİSK", color = AppGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
 
-            AiCommandPanel(
-                profile = profiles.firstOrNull(),
-                snapshot = aiSnapshot,
-                answerFontSize = selectedAiFontSize,
-                onAnswerFontSizeChange = { selectedAiFontSize = it },
-                onSend = { server, prompt, images -> aiController.send(server, prompt, images) },
-                onCreateChat = { aiController.createChat() },
-                onSelectChat = { aiController.selectChat(it) },
-                onRenameChat = { aiController.renameChat(it) },
-                onDeleteChat = { aiController.deleteChat(it) },
-                onRefresh = { aiController.refreshChats() },
-                onLoadOlder = { aiController.loadOlderMessages() },
-                onCancelTask = { aiController.cancelTask(it) },
-                onResumeTask = { aiController.resumeTask(it) },
-                onRefreshAgentStatus = { aiController.refreshAgentStatus() },
-                onRefreshGatewayStatus = { aiController.refreshGatewayStatus() },
-                onTestGatewayConnection = { aiController.testGatewayConnection() },
-                onRestartAgent = { aiController.restartAgent() }
-            )
-
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -340,7 +295,7 @@ private fun MainScreen(
                 }
                 profiles.forEach { profile ->
                     Card(colors = CardDefaults.cardColors(containerColor = AppPanel), shape = RoundedCornerShape(10.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(profile.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Text("${profile.username}@${profile.host}:${profile.port}", color = AppMuted, fontSize = 14.sp)
                             if (profile.description.isNotBlank()) Text(profile.description, color = AppMuted, fontSize = 13.sp)
@@ -405,21 +360,11 @@ private fun MainScreen(
                     )
                     Text("Önizleme: azureuser@hattrick-vm:~$", color = Ink, fontSize = selectedTerminalFontSize.sp)
                     Text("Değişiklik yeni terminal bağlantılarında uygulanır. Terminaldeki A− / A+ tuşlarıyla da anlık ayarlayabilirsin.", color = AppMuted, fontSize = 11.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text("AI sohbet yazı boyutu", color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text("${selectedAiFontSize.toInt()} sp", color = AppGreen, fontSize = 16.sp)
-                    Slider(
-                        value = selectedAiFontSize,
-                        onValueChange = { selectedAiFontSize = it },
-                        valueRange = 12f..28f
-                    )
-                    Text("AI mesajlarının yazı boyutu burada ayarlanır.", color = AppMuted, fontSize = 11.sp)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     displayPreferences.edit().putFloat("font_size", selectedTerminalFontSize).apply()
-                    aiPreferences.edit().putFloat("answer_font_size", selectedAiFontSize).apply()
                     showSettings = false
                     Toast.makeText(context, "Görüntü ayarları kaydedildi.", Toast.LENGTH_SHORT).show()
                 }) { Text("KAYDET") }
@@ -427,7 +372,6 @@ private fun MainScreen(
             dismissButton = {
                 TextButton(onClick = {
                     selectedTerminalFontSize = displayPreferences.getFloat("font_size", 24f).coerceIn(12f, 40f)
-                    selectedAiFontSize = aiPreferences.getFloat("answer_font_size", 15f).coerceIn(12f, 28f)
                     showSettings = false
                 }) { Text("İPTAL") }
             },
@@ -465,442 +409,6 @@ private fun MainScreen(
         )
     }
 }
-
-@Composable
-private fun AiCommandPanel(
- profile:SshServerProfile?, snapshot:AiAgentController.Snapshot, answerFontSize:Float, onAnswerFontSizeChange:(Float)->Unit,
- onSend:(SshServerProfile?,String,List<android.net.Uri>)->Unit, onCreateChat:()->Unit, onSelectChat:(String)->Unit, onRenameChat:(String)->Unit,
- onDeleteChat:(String)->Unit, onRefresh:()->Unit, onLoadOlder:()->Unit,
- onCancelTask:(String)->Unit, onResumeTask:(String)->Unit, onRefreshAgentStatus:()->Unit, onRefreshGatewayStatus:()->Unit, onTestGatewayConnection:()->Unit, onRestartAgent:()->Unit
-) {
- val context=LocalContext.current
- val wideLayout=context.resources.configuration.screenWidthDp>=840
- val clipboard=LocalClipboardManager.current
- var prompt by remember { mutableStateOf("") }
- var selectedImageUris by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
- val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-  if (uris.isNotEmpty()) {
-   val accepted = uris.take(4)
-   accepted.forEach { uri -> runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
-   selectedImageUris = (selectedImageUris + accepted).distinct().take(4)
-  }
- }
- var expanded by remember { mutableStateOf(false) }
- var chatListOpen by remember { mutableStateOf(false) }
- var menuOpen by remember { mutableStateOf(false) }
- var renameOpen by remember { mutableStateOf(false) }
- var deleteCandidate by remember { mutableStateOf<AiConversation?>(null) }
- var restartOpen by remember { mutableStateOf(false) }
- var connectionSettingsOpen by remember { mutableStateOf(false) }
- var renameText by remember(snapshot.selectedChatId) { mutableStateOf(snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }?.title.orEmpty()) }
- val selectedChat=snapshot.chats.firstOrNull { it.id==snapshot.selectedChatId }
- val latestAnswer=snapshot.messages.lastOrNull { it.role=="assistant" }?.content
- val allText=snapshot.messages.joinToString("\n\n") { "${if(it.role=="user") "SEN" else "ZEROCLAW"}:\n${it.content}" }
- val messageState=androidx.compose.foundation.lazy.rememberLazyListState()
- val panelScope=rememberCoroutineScope()
- val lastMessageId=snapshot.messages.lastOrNull()?.id
- LaunchedEffect(lastMessageId,snapshot.busy) {
-  val lastVisibleIndex = messageState.layoutInfo.totalItemsCount - 1
-  if (lastVisibleIndex >= 0) messageState.animateScrollToItem(lastVisibleIndex)
- }
- val speech=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-  if(result.resultCode==Activity.RESULT_OK) result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { spoken -> if(spoken.isNotBlank()) prompt=listOf(prompt,spoken).filter { it.isNotBlank() }.joinToString(" ") }
- }
- Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-  Row(Modifier.fillMaxWidth().padding(15.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-   Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(13.dp)){Text("✦",Modifier.padding(horizontal=12.dp,vertical=8.dp),color=AppGreen,fontSize=20.sp)}
-   Column(Modifier.weight(1f)) {
-    Text("Zero AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold)
-    Text("Native ZeroClaw WebSocket · NVIDIA",color=AppMuted,fontSize=11.sp,maxLines=2)
-   }
-   Button(onClick={expanded=true},enabled=profile!=null,shape=RoundedCornerShape(12.dp)){Text("Tasklar")}
-  }
- }
- if(expanded) Dialog(onDismissRequest={expanded=false},properties=DialogProperties(usePlatformDefaultWidth=false, decorFitsSystemWindows=false)) {
-  Surface(Modifier.fillMaxSize().systemBarsPadding().imePadding(),color=Color(0xFFF5F7F5)) {
-   Column(Modifier.fillMaxSize().padding(horizontal=15.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-     Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(12.dp)){Text("✦",Modifier.padding(9.dp),color=AppGreen,fontSize=18.sp)}
-     Column(Modifier.weight(1f).padding(start=9.dp)){Text("Zero AI",color=Ink,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("ZeroClaw ops · NVIDIA",color=AppMuted,fontSize=10.sp)}
-     Box {
-      TextButton(onClick={menuOpen=true}){Text("⋮",color=Ink,fontSize=22.sp)}
-      DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
-       DropdownMenuItem(text={Text("Task adını değiştir")},enabled=selectedChat!=null,onClick={renameText=selectedChat?.title.orEmpty();renameOpen=true;menuOpen=false})
-       DropdownMenuItem(text={Text("Son yanıtı kopyala")},enabled=!latestAnswer.isNullOrBlank(),onClick={clipboard.setText(AnnotatedString(latestAnswer.orEmpty()));menuOpen=false})
-       DropdownMenuItem(text={Text("Yüklenen mesajları kopyala")},enabled=snapshot.messages.isNotEmpty(),onClick={clipboard.setText(AnnotatedString(allText));menuOpen=false})
-       DropdownMenuItem(text={Text("Bağlantı ayarları")},onClick={connectionSettingsOpen=true;menuOpen=false})
-       DropdownMenuItem(text={Text("Durumu yenile")},onClick={onRefreshAgentStatus();onRefreshGatewayStatus();onRefresh();menuOpen=false})
-       DropdownMenuItem(text={Text("Task'ı sil",color=Color(0xFFB54747))},enabled=selectedChat!=null,onClick={deleteCandidate=selectedChat;menuOpen=false})
-      }
-     }
-     TextButton(onClick={expanded=false}){Text("Kapat",color=AppGreen)}
-    }
-    Row(Modifier.fillMaxWidth().weight(1f),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-     if(wideLayout) ConversationSidebar(snapshot.chats,snapshot.selectedChatId,onSelectChat,onCreateChat,onDeleteChat,Modifier.width(250.dp).fillMaxHeight())
-     Column(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-     if(!wideLayout) {
-    Card(Modifier.fillMaxWidth(),colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-     Column(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-       Button(
-        onClick={chatListOpen=!chatListOpen},
-        modifier=Modifier.weight(1f).heightIn(min=54.dp),
-        shape=RoundedCornerShape(12.dp),
-        colors=ButtonDefaults.buttonColors(containerColor=AppGreen,contentColor=Color.White),
-        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=12.dp,vertical=7.dp)
-       ) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-          Text(selectedChat?.title?:"Task seç",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1)
-          Text("${snapshot.chats.size} task · ${snapshot.messages.size} mesaj",color=Color.White.copy(alpha=.9f),fontSize=10.sp,maxLines=1)
-         }
-         Text(if(chatListOpen)"▲" else "▼",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Black)
-        }
-       }
-       Button(
-        onClick=onCreateChat,
-        modifier=Modifier.heightIn(min=54.dp),
-        shape=RoundedCornerShape(12.dp),
-        colors=ButtonDefaults.buttonColors(containerColor=AppGreen,contentColor=Color.White),
-        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=15.dp,vertical=8.dp)
-       ) {
-        Text("+ Task",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
-       }
-      }
-      if(chatListOpen) {
-       androidx.compose.material3.HorizontalDivider(color=Line)
-       snapshot.chats.forEach { chat ->
-        Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-         Column(Modifier.weight(1f).clickable { onSelectChat(chat.id);chatListOpen=false }.padding(vertical=7.dp)) {
-          Text(chat.title,color=if(chat.id==snapshot.selectedChatId) AppGreen else Ink,fontSize=12.sp,maxLines=1)
-          Text(chat.lastMessage.orEmpty().ifBlank{"Henüz mesaj yok"},color=AppMuted,fontSize=10.sp,maxLines=2)
-         }
-         TextButton(onClick={deleteCandidate=chat},contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=7.dp,vertical=2.dp)) {
-          Text("Sil",color=Color(0xFFB54747),fontSize=10.sp)
-         }
-         Text("›",color=AppMuted)
-        }
-       }
-      }
-     }
-    }
-     }
-    Box(Modifier.weight(1f).fillMaxWidth()) {
-     LazyColumn(state=messageState,modifier=Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=androidx.compose.foundation.layout.PaddingValues(vertical=7.dp,horizontal=2.dp)) {
-      if(snapshot.hasOlderMessages)item{TextButton(onClick=onLoadOlder,enabled=!snapshot.historyLoading,modifier=Modifier.fillMaxWidth()){if(snapshot.historyLoading)CircularProgressIndicator(Modifier.size(14.dp),strokeWidth=2.dp,color=AppGreen) else Text("Daha eski mesajları yükle",color=AppGreen)}}
-      if(snapshot.messages.isEmpty()&&!snapshot.busy)item {
-       Column(Modifier.fillMaxWidth().padding(vertical=38.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        Surface(color=Color(0xFFE5F4EC),shape=RoundedCornerShape(30.dp)){Text("✦",Modifier.padding(horizontal=18.dp,vertical=12.dp),color=AppGreen,fontSize=28.sp)}
-        Text("Nasıl yardımcı olayım?",color=Ink,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
-        Text("Mesajını gönder; ZeroClaw yanıtlasın.",color=AppMuted,fontSize=12.sp)
-       }
-      }
-      items(snapshot.messages,key={it.id}) { message ->
-       val mine=message.role=="user"
-       Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.fillMaxWidth(.9f),horizontalAlignment=if(mine) Alignment.End else Alignment.Start,verticalArrangement=Arrangement.spacedBy(3.dp)) {
-         Text(if(mine)"SEN" else "ZEROCLAW",color=AppMuted,fontSize=9.sp,fontWeight=FontWeight.Bold)
-         Card(colors=CardDefaults.cardColors(containerColor=if(mine) Color(0xFFE5F4EC) else Color.White),shape=RoundedCornerShape(15.dp),border=if(mine)null else androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-          Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-           Text(message.content,color=Ink,fontSize=answerFontSize.sp,lineHeight=(answerFontSize*1.4f).sp)
-           if(message.truncated)Text("Mesaj kısaltıldı.",color=AppMuted,fontSize=10.sp)
-          }
-         }
-         if(!mine)TextButton(onClick={clipboard.setText(AnnotatedString(message.content))},contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=2.dp,vertical=0.dp)){Text("Kopyala",color=AppGreen,fontSize=10.sp)}
-        }
-       }
-      }
-      if(snapshot.busy)item {
-       Column(
-        Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=3.dp),
-        verticalArrangement=Arrangement.spacedBy(3.dp)
-       ) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-         CircularProgressIndicator(Modifier.size(15.dp),strokeWidth=2.dp,color=AppGreen)
-         Text("ZeroClaw düşünüyor…",color=AppMuted,fontSize=11.sp)
-        }
-        snapshot.taskEvents.takeLast(2).forEach { event ->
-         Text(
-          "${event.type.uppercase()} · ${event.message.take(100)}",
-          Modifier.padding(start=23.dp).fillMaxWidth(),
-          color=if(event.type=="error")Color(0xFFB54747) else AppMuted,
-          fontSize=11.sp,
-          maxLines=1
-         )
-        }
-       }
-      }
-     }
-     val lastContentIndex = (messageState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-     if (messageState.layoutInfo.totalItemsCount > 2 && messageState.firstVisibleItemIndex < lastContentIndex - 1) {
-      androidx.compose.material3.FloatingActionButton(
-       onClick={panelScope.launch { messageState.animateScrollToItem(lastContentIndex) }},
-       modifier=Modifier.align(Alignment.BottomEnd).padding(10.dp).size(42.dp),
-       containerColor=Color.White,
-       contentColor=AppGreen,
-       elevation=androidx.compose.material3.FloatingActionButtonDefaults.elevation(3.dp)
-      ) { Text("⌄",fontSize=23.sp,fontWeight=FontWeight.Bold) }
-     }
-    }
-    selectedImageUris.isNotEmpty().let {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            selectedImageUris.forEachIndexed { index, uri ->
-                Row(
-                    modifier = Modifier.padding(vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        "▧",
-                        color = AppGreen,
-                        fontSize = 18.sp
-                    )
-                    Text(
-                        "Resim ${index + 1}",
-                        color = AppMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
-                        onClick = { selectedImageUris = selectedImageUris.filterNot { it == uri } },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Resmi kaldır",
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-        }
-    }
-
-    Surface(color=Color.White,shape=RoundedCornerShape(17.dp),shadowElevation=2.dp,border=androidx.compose.foundation.BorderStroke(1.dp,Line)) {
-     Row(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-      androidx.compose.material3.IconButton(
-       onClick={ imagePicker.launch(arrayOf("image/*")) },
-       enabled=!snapshot.busy,
-       modifier=Modifier.size(42.dp)
-      ) {
-       Text("+",color=AppGreen,fontSize=25.sp,fontWeight=FontWeight.Medium)
-      }
-      Box(Modifier.weight(1f).heightIn(min=40.dp,max=100.dp),contentAlignment=Alignment.CenterStart) {
-       if(prompt.isEmpty() && selectedImageUris.isEmpty())Text("Mesajını yaz…",color=AppMuted,fontSize=14.sp)
-       androidx.compose.foundation.text.BasicTextField(prompt,{prompt=it},Modifier.fillMaxWidth().padding(vertical=7.dp),textStyle=androidx.compose.ui.text.TextStyle(color=Ink,fontSize=14.sp),maxLines=5)
-      }
-      TextButton(onClick={
-       val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR")
-       runCatching{speech.launch(intent)}.onFailure{Toast.makeText(context,"Sesli yazma bu cihazda kullanılamıyor.",Toast.LENGTH_SHORT).show()}
-      },contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=4.dp)){Text("🎙",fontSize=16.sp)}
-      if(snapshot.busy) {
-       Button(
-        onClick={onCancelTask(snapshot.selectedTaskId.orEmpty())},
-        enabled=profile!=null,
-        modifier=Modifier.heightIn(min=42.dp),
-        shape=RoundedCornerShape(13.dp),
-        colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFB54747),contentColor=Color.White),
-        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=10.dp,vertical=9.dp)
-       ) { Text("Durdur",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
-      } else {
-       Button(
-        onClick={
-         onSend(profile,prompt.trim(),selectedImageUris)
-         prompt=""
-         selectedImageUris=emptyList()
-        },
-        enabled=profile!=null&&(prompt.isNotBlank()||selectedImageUris.isNotEmpty()),
-        modifier=Modifier.heightIn(min=42.dp),
-        shape=RoundedCornerShape(13.dp),
-        contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=13.dp,vertical=9.dp)
-       ){Text("➤",color=Color.White)}
-      }
-     }
-    }
-     }
-    }
-   }
-  }
- }
- if(renameOpen) AlertDialog(onDismissRequest={renameOpen=false},title={Text("Task adını değiştir")},text={OutlinedTextField(renameText,{renameText=it.take(80)},label={Text("Task adı")},singleLine=true)},confirmButton={TextButton(onClick={if(renameText.isNotBlank())onRenameChat(renameText.trim());renameOpen=false}){Text("Kaydet")}},dismissButton={TextButton(onClick={renameOpen=false}){Text("İptal")}},containerColor=Color.White)
- deleteCandidate?.let { candidate ->
-  AlertDialog(
-   onDismissRequest={deleteCandidate=null},
-   title={Text("Task silinsin mi?")},
-   text={Text("\"${candidate.title}\" taskı ve ZeroClaw VM üzerindeki tüm oturum geçmişi kalıcı olarak silinecek.")},
-   confirmButton={TextButton(onClick={onDeleteChat(candidate.id);deleteCandidate=null}){Text("VM'den sil",color=Color(0xFFB54747))}},
-   dismissButton={TextButton(onClick={deleteCandidate=null}){Text("Vazgeç")}},
-   containerColor=Color.White
-  )
- }
- if(connectionSettingsOpen) AlertDialog(
-  onDismissRequest={connectionSettingsOpen=false},
-  title={Text("ZeroClaw bağlantı ayarları")},
-  text={
-   Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-     Box(Modifier.size(8.dp).background(if(snapshot.gatewayTestSuccess==false)Color(0xFFB54747) else AppGreen,RoundedCornerShape(50)))
-     Text(snapshot.gatewayTestMessage ?: "Native WebSocket bağlantısı kullanılıyor",color=AppMuted,fontSize=11.sp)
-    }
-    Text("zeroclaw.dinceryuksek.com",color=Ink,fontSize=11.sp)
-    Text("İlk eşleştirme SSH üzerinden yapılır; Gateway tokenı Android Keystore'da saklanır.",color=AppMuted,fontSize=10.sp)
-    snapshot.agentControlMessage?.let { Text(it,color=AppMuted,fontSize=10.sp) }
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-     TextButton(onClick=onTestGatewayConnection,enabled=profile!=null&&!snapshot.gatewayTestBusy) {
-      if(snapshot.gatewayTestBusy) CircularProgressIndicator(Modifier.size(13.dp),strokeWidth=2.dp,color=AppGreen) else Text("Bağlantıyı test et",fontSize=10.sp)
-     }
-     TextButton(onClick={restartOpen=true;connectionSettingsOpen=false},enabled=!snapshot.agentControlBusy&&snapshot.agentRuntimeStatus?.zeroClawServiceLoaded==true) { Text("ZeroClaw yeniden başlat",fontSize=10.sp) }
-    }
-   }
-  },
-  confirmButton={TextButton(onClick={connectionSettingsOpen=false}){Text("Kapat")}},
-  containerColor=Color.White
- )
- if(restartOpen) AlertDialog(onDismissRequest={restartOpen=false},title={Text("ZeroClaw yeniden başlatılsın mı?")},text={Text("Yeni yanıt üretimi kısa süreliğine durabilir.")},confirmButton={TextButton(onClick={onRestartAgent;restartOpen=false}){Text("Yeniden başlat",color=Color(0xFFB54747))}},dismissButton={TextButton(onClick={restartOpen=false}){Text("İptal")}},containerColor=Color.White)
-}
-
-@Composable
-private fun ConversationSidebar(
-    chats: List<AiConversation>,
-    selectedChatId: String?,
-    onSelectChat: (String) -> Unit,
-    onCreateChat: () -> Unit,
-    onDeleteChat: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Line)
-    ) {
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Tasklar", Modifier.weight(1f), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = onCreateChat) { Text("+ Yeni", color = AppGreen) }
-            }
-            androidx.compose.material3.HorizontalDivider(color = Line)
-            if (chats.isEmpty()) {
-                Text("Henüz task yok.", color = AppMuted, fontSize = 12.sp)
-            } else {
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    items(chats, key = { it.id }) { chat ->
-                        val selected = chat.id == selectedChatId
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(if (selected) Color(0xFFE5F4EC) else Color.Transparent, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 7.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Column(
-                                Modifier.weight(1f).clickable { onSelectChat(chat.id) }
-                                    .padding(horizontal = 3.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(chat.title, color = if (selected) AppGreen else Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(chat.lastMessage.orEmpty().ifBlank { "Henüz mesaj yok" }, color = AppMuted, fontSize = 10.sp, maxLines = 2)
-                            }
-                            TextButton(onClick = { onDeleteChat(chat.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
-                                Text("Sil", color = Color(0xFFB54747), fontSize = 10.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-private fun taskBadgeLabel(task: AiTask): String = when (task.status) {
-    "queued", "waiting" -> "Sırada"
-    "running" -> "Çalışıyor"
-    "resuming" -> "Devam ediyor"
-    "completed" -> "Tamamlandı"
-    "failed" -> "Hata"
-    "cancelled" -> "Durduruldu"
-    "lost" -> "Kesildi"
-    else -> "Durum bilinmiyor"
-}
-
-private fun taskStatusLabel(task: AiTask): String = when (task.status) {
-    "queued", "waiting" -> "SIRADA"
-    "running" -> "ÇALIŞIYOR · ${task.step}"
-    "resuming" -> "DEVAM EDİYOR"
-    "completed" -> "TAMAMLANDI"
-    "failed" -> "HATA"
-    "cancelled" -> "İPTAL"
-    "lost" -> "KESİLDİ"
-    else -> task.status.uppercase()
-}
-
-private fun taskStatusColor(status: String): Color = when (status) {
-    "completed" -> AppGreen
-    "failed", "lost" -> Color(0xFFFF8A80)
-    "cancelled" -> AppMuted
-    "running", "resuming" -> Color(0xFF6BA8E8)
-    else -> Color(0xFFFFC56D)
-}
-
-@Composable
-private fun TaskListRow(
-    task: AiTask,
-    selected: Boolean,
-    queuePosition: Int? = null,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .background(
-                if (selected) Color(0xFFE3F0E8) else Color.Transparent,
-                RoundedCornerShape(7.dp)
-            )
-            .padding(horizontal = 7.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (queuePosition != null) {
-            Text("$queuePosition.", color = Color(0xFF9A6A1C), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                task.prompt.ifBlank { task.id }.take(90),
-                color = Color(0xFF20252B),
-                fontSize = 9.sp,
-                maxLines = 1
-            )
-            Text(
-                task.progress.ifBlank { task.phase.ifBlank { task.createdAt } }.take(100),
-                color = Color(0xFF68727D),
-                fontSize = 8.sp,
-                maxLines = 1
-            )
-        }
-        Text(
-            taskBadgeLabel(task),
-            color = when (task.status) {
-                "completed" -> Color(0xFF168255)
-                "failed", "lost" -> Color(0xFFB43C3C)
-                "cancelled" -> Color(0xFF626B75)
-                "queued", "waiting" -> Color(0xFF9A6A1C)
-                else -> Color(0xFF2366A5)
-            },
-            fontSize = 8.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-    }
-}
-
 
 @Composable
 private fun ProfileEditor(

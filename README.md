@@ -83,16 +83,21 @@ Never commit passwords, private keys, OIDC tokens, signer admin tokens, JKS file
 
 The store catalog entry is already configured in `dincer552/socialworst/app-catalog.json` with package `com.dincer552.dyssh`, repository `dincer552/dyssh` and asset `dyssh.apk`. A catalog entry alone is not an installable listing: the repository must have a published GitHub Release containing the signed `dyssh.apk` asset. Until that exists, the store correctly shows the app as waiting for a release. Publish only the APK signed by the existing DYSSH certificate; never upload the debug or unsigned validation APK.
 
-## Android AI runtime
+## Retired ZeroClaw cleanup
 
-The Android chat connects directly to the ZeroClaw `ops` agent through the native Gateway WebSocket at `https://zeroclaw.dinceryuksek.com/ws/chat`. First-time pairing is initiated over the existing authenticated SSH connection; the returned Gateway token is stored using Android Keystore-backed encryption. Chat history, streaming responses, abort and delete use the Gateway HTTP/WebSocket API. The NVIDIA API key remains only on the VM.
+The Android client no longer contains the Zero AI / Tasks screen or the ZeroClaw
+Gateway transport. On the first launch after updating, it clears the retired
+AI chat preferences and removes only old Gateway token files; encrypted SSH
+private keys, saved server profiles and known-host records are preserved.
 
-The Gateway stays bound to `127.0.0.1:42617`; the existing Cloudflare Tunnel publishes `zeroclaw.dinceryuksek.com` to that loopback service. Do not open port 42617 in the Azure NSG.
-
-After installing the native-WebSocket APK and confirming that a message receives a reply, run the one-time VM migration from `dincer552/zeroclawdyssh`:
+To remove the old VM runtime, run this from the DYSSH checkout on the VM:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dincer552/zeroclawdyssh/main/scripts/migrate-native-websocket.sh | bash
+sudo bash vm-agent/remove-zeroclaw.sh
 ```
 
-It disables A2A, removes the Python bridge and old bridge updater, and preserves ZeroClaw, NVIDIA configuration, memory, workspace, SQLite sessions and agent prompts. The older `dyssh-ai-agent.service` is a separate legacy worker and is not removed by this migration.
+The script stops and disables `zeroclaw.service`, removes its installed binary,
+configuration, workspace, dated backups and ZeroClaw-only host integration.
+It deliberately preserves the shared Cloudflare Tunnel client, SSH route,
+other tunnel hostnames, VM monitoring, GitHub Actions runners and unrelated
+services.
