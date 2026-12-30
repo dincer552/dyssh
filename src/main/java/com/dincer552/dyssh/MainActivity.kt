@@ -204,6 +204,9 @@ private fun MainScreen(
             }
         }
         store.migrateLegacyInstallIfNeeded()
+        if (!store.ensureGoogleCloudProfile()) {
+            DiagnosticsLog.record(context, "GCP_PROFILE_SEED_ERROR", "Google Cloud sunucu profili güvenli şekilde eklenemedi.", "ERROR")
+        }
         profiles = store.all()
     }
 
