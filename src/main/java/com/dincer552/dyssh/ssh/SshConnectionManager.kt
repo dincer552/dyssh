@@ -205,30 +205,63 @@ class SshConnectionManager(context: Context) {
     /** Called after the terminal's sshbridge process connects to this loopback socket. */
     fun attachTerminalSocket(socket: Socket, callback: SshCallback) {
         val channel = shell
-        if (!connected.get() || channel == null || !channel.isConnected) {
+        if (!connected.get() || channel == null || !channel.isConnected || channel.isClosed) {
             socket.close()
             callback.onError("SSH shell bağlı değil.")
             return
         }
+
+        // A local PTY/clipboard bridge socket can be replaced independently of SSH.
+        // Never close JSch's shared channel streams when that short-lived socket ends.
         terminalSocket = socket
         socket.tcpNoDelay = true
         val remoteInput = channel.inputStream
         val remoteOutput = channel.outputStream
+
         Thread({
             try {
-                socket.getInputStream().use { localInput -> remoteOutput.use { sshOutput -> copyStream(localInput, sshOutput) } }
+                val localInput = socket.getInputStream()
+                val buffer = ByteArray(8192)
+                while (!closed.get() && !socket.isClosed) {
+                    val count = localInput.read(buffer)
+                    if (count < 0) break
+                    if (count > 0) {
+                        remoteOutput.write(buffer, 0, count)
+                        remoteOutput.flush()
+                    }
+                }
             } catch (e: Exception) {
-                if (!closed.get()) callback.onDiagnostic("Terminal input ended: ${safeMessage(e)}")
-            } finally { closeTerminalSocket() }
-        }, "pty-to-ssh").apply { isDaemon = true; start() }
-        Thread({
-            try {
-                remoteInput.use { sshInput -> socket.getOutputStream().use { localOutput -> copyStream(sshInput, localOutput) } }
-            } catch (e: Exception) {
-                if (!closed.get()) callback.onDiagnostic("SSH output ended: ${safeMessage(e)}")
+                if (!closed.get() && !socket.isClosed) {
+                    callback.onDiagnostic("Terminal bridge input ended: ${safeMessage(e)}")
+                }
             } finally {
-                closeTerminalSocket()
-                if (!closed.get()) callback.onDisconnected()
+                closeTerminalSocket(socket)
+                if (!closed.get() && !channel.isClosed) {
+                    callback.onDiagnostic("Terminal bridge disconnected; SSH oturumu açık tutuldu.")
+                }
+            }
+        }, "pty-to-ssh").apply { isDaemon = true; start() }
+
+        Thread({
+            try {
+                val sshInput = remoteInput
+                val localOutput = socket.getOutputStream()
+                val buffer = ByteArray(8192)
+                while (!closed.get() && !socket.isClosed) {
+                    val count = sshInput.read(buffer)
+                    if (count < 0) break
+                    if (count > 0) {
+                        localOutput.write(buffer, 0, count)
+                        localOutput.flush()
+                    }
+                }
+            } catch (e: Exception) {
+                if (!closed.get() && !socket.isClosed && !channel.isClosed) {
+                    callback.onDiagnostic("Terminal bridge output ended: ${safeMessage(e)}")
+                }
+            } finally {
+                closeTerminalSocket(socket)
+                if (!closed.get() && channel.isClosed) callback.onDisconnected()
             }
         }, "ssh-to-pty").apply { isDaemon = true; start() }
     }
@@ -355,9 +388,12 @@ class SshConnectionManager(context: Context) {
         cloudflare = null
     }
 
-    private fun closeTerminalSocket() {
-        try { terminalSocket?.close() } catch (_: Exception) {}
+    @Synchronized
+    private fun closeTerminalSocket(expected: Socket? = null) {
+        val current = terminalSocket ?: return
+        if (expected != null && current !== expected) return
         terminalSocket = null
+        try { current.close() } catch (_: Exception) {}
     }
 
     fun isConnected(): Boolean = connected.get()
