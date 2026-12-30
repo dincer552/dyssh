@@ -1,4 +1,5 @@
 name: DYSSH Android Build
+# Rebuild after terminal PTY clipboard/socket lifecycle fixes
 
 on:
   push:
