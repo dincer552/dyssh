@@ -602,9 +602,9 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
                 .setMessage(
                     "$message\n\n" +
                         if (changed) {
-                            "Güvenlik nedeniyle değişmiş bir sunucu anahtarı otomatik kabul edilmeyecek."
+                            "Güvenlik nedeniyle değişmiş sunucu anahtarı reddedildi. Sunucu kimliğini ayrıca doğrulamadan devam etme."
                         } else {
-                            "Bu parmak izini Azure VM'in gerçek SSH host fingerprint'i ile doğruladıktan sonra güven."
+                            "İlk bağlantı: yalnızca Google Cloud VM için aldığımız fingerprint ile eşleştiğini doğruladıktan sonra kabul et."
                         }
                 )
                 .setNegativeButton(if (changed) "Kapat" else "Reddet") { _, _ -> answer(false) }
