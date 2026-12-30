@@ -53,6 +53,26 @@ class SshServerProfileStore(context: Context) {
         prefs.edit().putBoolean("legacy_migration_complete", true).apply()
     }
 
+    /** Adds the known Google Cloud relay profile once, while preserving every existing server profile. */
+    @Synchronized
+    fun ensureGoogleCloudProfile(): Boolean {
+        val profileId = "5d89bfe6-9d5f-4e2e-9984-1d5be08b4401"
+        if (all().any { it.id == profileId }) return true
+        if (all().any { it.host == "35.208.151.239" && it.port == 22 }) return true
+        return save(
+            SshServerProfile(
+                id = profileId,
+                name = "Google Cloud VM",
+                host = "35.208.151.239",
+                port = 22,
+                username = "dinceryuksek_gmail_com",
+                authenticationMethod = AuthenticationMethod.PRIVATE_KEY,
+                description = "TeamToPhone relay • us-central1-a • ANAHTAR ile telefona özel SSH anahtarını seçin.",
+                useCloudflareAccess = false
+            )
+        )
+    }
+
     @Synchronized
     fun all(): List<SshServerProfile> = decode(storage.loadEncryptedProfileData())
 
