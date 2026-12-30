@@ -91,7 +91,11 @@ class SshConnectionManager(context: Context) {
 
                 // Strict verification: first-use keys are confirmed by the user and saved;
                 // previously saved keys must match exactly. Never auto-accept a changed key.
-                sshSession.setConfig("StrictHostKeyChecking", if (knownHosts == null || knownHosts.isEmpty()) "ask" else "yes")
+                // Always ask the host-key repository to verify this specific host.
+                // A non-empty global known_hosts file may contain other servers only;
+                // using "yes" in that case incorrectly rejects a first connection.
+                // JSch accepts an exact match, prompts for an unknown key, and flags a changed key.
+                sshSession.setConfig("StrictHostKeyChecking", "ask")
                 sshSession.setConfig("HashKnownHosts", "no")
                 sshSession.setUserInfo(object : UserInfo {
                     override fun getPassphrase(): String? = null
