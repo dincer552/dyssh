@@ -46,10 +46,7 @@ class SshConnectionManager(context: Context) {
         fun onDiagnostic(message: String)
     }
 
-    fun connect(
-        profile: SshServerProfile,
-        callback: SshCallback
-    ) {
+    fun connect(profile: SshServerProfile, callback: SshCallback) {
         DiagnosticsLog.record(appContext, "SSH_CONNECT_START", "SSH bağlantısı başlatıldı: ${profile.username}@${profile.host}:${profile.port}")
         callback.onConnecting()
         executor.execute {
@@ -62,10 +59,10 @@ class SshConnectionManager(context: Context) {
                 val jsch = JSch()
                 if (profile.authenticationMethod == AuthenticationMethod.PRIVATE_KEY) {
                     privateKey = secureStorage.loadPrivateKey(profile.id)
-                        ?: error("SSH private key is not imported for this server profile.")
+                        ?: error("Bu sunucu profili için SSH private key içe aktarılmamış.")
                     jsch.addIdentity("ssh-key-${profile.id}", privateKey, null, null)
                 } else {
-                    require(profile.password.isNotEmpty()) { "SSH password is required for this profile." }
+                    require(profile.password.isNotEmpty()) { "SSH parolası gerekli." }
                 }
 
                 val knownHosts = secureStorage.loadKnownHosts()
@@ -85,17 +82,17 @@ class SshConnectionManager(context: Context) {
                     cloudflare = tunnel
                     sshSession.setProxy(tunnel.createSshProxy())
                 }
+
                 sshSession.setConfig(
                     "PreferredAuthentications",
                     if (profile.authenticationMethod == AuthenticationMethod.PRIVATE_KEY) "publickey" else "password"
                 )
-                if (profile.authenticationMethod == AuthenticationMethod.PASSWORD) {
-                    sshSession.setPassword(profile.password)
-                }
-                sshSession.setConfig(
-                    "StrictHostKeyChecking",
-                    if (knownHosts == null || knownHosts.isEmpty()) "ask" else "yes"
-                )
+                if (profile.authenticationMethod == AuthenticationMethod.PASSWORD) sshSession.setPassword(profile.password)
+
+                // Strict verification: first-use keys are confirmed by the user and saved;
+                // previously saved keys must match exactly. Never auto-accept a changed key.
+                sshSession.setConfig("StrictHostKeyChecking", if (knownHosts.isNullOrEmpty()) "ask" else "yes")
+                sshSession.setConfig("HashKnownHosts", "no")
                 sshSession.setUserInfo(object : UserInfo {
                     override fun getPassphrase(): String? = null
                     override fun getPassword(): String? = null
@@ -104,13 +101,13 @@ class SshConnectionManager(context: Context) {
 
                     override fun promptYesNo(message: String): Boolean {
                         val latch = CountDownLatch(1)
-                        var accepted = false
+                        val accepted = AtomicBoolean(false)
                         callback.onHostKeyVerification(message) { result ->
-                            accepted = result
+                            accepted.set(result)
                             latch.countDown()
                         }
                         return try {
-                            latch.await(5, TimeUnit.MINUTES) && accepted
+                            latch.await(5, TimeUnit.MINUTES) && accepted.get()
                         } catch (_: InterruptedException) {
                             Thread.currentThread().interrupt()
                             false
@@ -127,7 +124,7 @@ class SshConnectionManager(context: Context) {
                 sshSession.connect(Constants.CONNECT_TIMEOUT_MS)
                 callback.onDiagnostic("[SSH] SSH el sıkışması tamamlandı")
                 persistKnownHosts(jsch)
-                callback.onDiagnostic("[SSH] Host fingerprint doğrulandı")
+                callback.onDiagnostic("[SSH] Sunucu parmak izi güvenli şekilde kaydedildi")
 
                 callback.onDiagnostic("[PTY] Uzak interaktif shell açılıyor")
                 val channel = sshSession.openChannel("shell") as ChannelShell
@@ -135,10 +132,8 @@ class SshConnectionManager(context: Context) {
                 channel.setPty(true)
                 channel.setPtyType("xterm-256color")
                 channel.setPtySize(
-                    Constants.DEFAULT_COLS,
-                    Constants.DEFAULT_ROWS,
-                    Constants.DEFAULT_PX_PER_COL,
-                    Constants.DEFAULT_PX_PER_ROW
+                    Constants.DEFAULT_COLS, Constants.DEFAULT_ROWS,
+                    Constants.DEFAULT_PX_PER_COL, Constants.DEFAULT_PX_PER_ROW
                 )
                 channel.connect(Constants.CONNECT_TIMEOUT_MS)
                 callback.onDiagnostic("[PTY] Uzak shell hazır")
@@ -157,12 +152,10 @@ class SshConnectionManager(context: Context) {
 
     private fun persistKnownHosts(jsch: JSch) {
         val keys = jsch.hostKeyRepository.hostKey
-        check(keys.isNotEmpty()) { "SSH sunucu parmak izi alınamadı; bağlantı güvenli biçimde kaydedilemedi." }
+        check(keys.isNotEmpty()) { "SSH sunucu parmak izi alınamadı." }
         val text = buildString {
             keys.forEach { key ->
-                append(key.host).append(' ')
-                    .append(key.type).append(' ')
-                    .append(key.key).append('\n')
+                append(key.host).append(' ').append(key.type).append(' ').append(key.key).append('\\n')
             }
         }
         check(text.isNotBlank()) { "SSH sunucu parmak izi boş." }
@@ -176,32 +169,23 @@ class SshConnectionManager(context: Context) {
         val channel = shell
         if (!connected.get() || channel == null || !channel.isConnected) {
             socket.close()
-            callback.onError("SSH shell is not connected.")
+            callback.onError("SSH shell bağlı değil.")
             return
         }
         terminalSocket = socket
         socket.tcpNoDelay = true
-
         val remoteInput = channel.inputStream
         val remoteOutput = channel.outputStream
-
         Thread({
             try {
-                socket.getInputStream().use { localInput ->
-                    remoteOutput.use { sshOutput -> copyStream(localInput, sshOutput) }
-                }
+                socket.getInputStream().use { localInput -> remoteOutput.use { sshOutput -> copyStream(localInput, sshOutput) } }
             } catch (e: Exception) {
                 if (!closed.get()) callback.onDiagnostic("Terminal input ended: ${safeMessage(e)}")
-            } finally {
-                closeTerminalSocket()
-            }
+            } finally { closeTerminalSocket() }
         }, "pty-to-ssh").apply { isDaemon = true; start() }
-
         Thread({
             try {
-                remoteInput.use { sshInput ->
-                    socket.getOutputStream().use { localOutput -> copyStream(sshInput, localOutput) }
-                }
+                remoteInput.use { sshInput -> socket.getOutputStream().use { localOutput -> copyStream(sshInput, localOutput) } }
             } catch (e: Exception) {
                 if (!closed.get()) callback.onDiagnostic("SSH output ended: ${safeMessage(e)}")
             } finally {
@@ -216,17 +200,10 @@ class SshConnectionManager(context: Context) {
         while (!closed.get()) {
             val count = input.read(buffer)
             if (count < 0) break
-            if (count > 0) {
-                output.write(buffer, 0, count)
-                output.flush()
-            }
+            if (count > 0) { output.write(buffer, 0, count); output.flush() }
         }
     }
 
-    /**
-     * Runs a non-interactive command over the already authenticated SSH session.
-     * The existing PTY remains open; each command uses its own short-lived exec channel.
-     */
     fun executeCommand(
         command: String,
         timeoutMs: Int = 20_000,
@@ -245,9 +222,7 @@ class SshConnectionManager(context: Context) {
                     throw IOException("SSH komutu kullanıcı tarafından iptal edildi.")
                 }
                 val activeSession = session
-                check(connected.get() && activeSession != null && activeSession.isConnected) {
-                    "SSH bağlantısı etkin değil."
-                }
+                check(connected.get() && activeSession != null && activeSession.isConnected) { "SSH bağlantısı etkin değil." }
                 activeSession.setTimeout(maxOf(timeoutMs, Constants.CONNECT_TIMEOUT_MS) + 15_000)
                 val execChannel = activeSession.openChannel("exec") as ChannelExec
                 channel = execChannel
@@ -261,7 +236,6 @@ class SshConnectionManager(context: Context) {
                 execChannel.setErrStream(errorOutput)
                 val input = execChannel.inputStream
                 execChannel.connect(Constants.CONNECT_TIMEOUT_MS)
-
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(4096)
                 val deadline = System.currentTimeMillis() + timeoutMs
@@ -270,9 +244,7 @@ class SshConnectionManager(context: Context) {
                         val count = input.read(buffer)
                         if (count < 0) break
                         if (count > 0) {
-                            if (output.size() + count > maxOutputBytes) {
-                                throw IOException("SSH komut çıktısı izin verilen sınırı aştı.")
-                            }
+                            if (output.size() + count > maxOutputBytes) throw IOException("SSH komut çıktısı sınırı aşıldı.")
                             output.write(buffer, 0, count)
                         }
                     }
@@ -280,25 +252,19 @@ class SshConnectionManager(context: Context) {
                         while (input.available() > 0) {
                             val count = input.read(buffer)
                             if (count <= 0) break
-                            if (output.size() + count > maxOutputBytes) {
-                                throw IOException("SSH komut çıktısı izin verilen sınırı aştı.")
-                            }
+                            if (output.size() + count > maxOutputBytes) throw IOException("SSH komut çıktısı sınırı aşıldı.")
                             output.write(buffer, 0, count)
                         }
                         break
                     }
-                    if (System.currentTimeMillis() >= deadline) {
-                        throw IOException("SSH komutu zaman aşımına uğradı.")
-                    }
+                    if (System.currentTimeMillis() >= deadline) throw IOException("SSH komutu zaman aşımına uğradı.")
                     Thread.sleep(40)
                 }
-
                 val stdout = output.toString(Charsets.UTF_8.name())
                 val stderr = errorOutput.toString(Charsets.UTF_8.name()).take(1000)
                 val exitCode = execChannel.exitStatus
                 check(exitCode == 0) {
-                    "Uzak komut başarısız (kod $exitCode)" +
-                        if (stderr.isBlank()) "" else ": ${safeMessage(IOException(stderr))}"
+                    "Uzak komut başarısız (kod $exitCode)" + if (stderr.isBlank()) "" else ": ${safeMessage(IOException(stderr))}"
                 }
                 DiagnosticsLog.record(appContext, "SSH_COMMAND_SUCCESS", "SSH komutu tamamlandı; outputBytes=${stdout.toByteArray().size}")
                 callback(Result.success(stdout))
@@ -315,7 +281,6 @@ class SshConnectionManager(context: Context) {
         }
     }
 
-    /** Interrupts the current exec channel without closing the interactive SSH session. */
     fun cancelCommand(): Boolean {
         if (!execCommandScheduled) return false
         execCancellationRequested = true
@@ -324,11 +289,7 @@ class SshConnectionManager(context: Context) {
     }
 
     fun resizeTerminal(columns: Int, rows: Int, pixelWidth: Int, pixelHeight: Int) {
-        try {
-            shell?.setPtySize(columns.coerceAtLeast(1), rows.coerceAtLeast(1), pixelWidth, pixelHeight)
-        } catch (_: Exception) {
-            // The next PTY update will retry with the new dimensions.
-        }
+        try { shell?.setPtySize(columns.coerceAtLeast(1), rows.coerceAtLeast(1), pixelWidth, pixelHeight) } catch (_: Exception) {}
     }
 
     fun disconnect() {
