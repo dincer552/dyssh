@@ -155,7 +155,7 @@ class SshConnectionManager(context: Context) {
         check(keys.isNotEmpty()) { "SSH sunucu parmak izi alınamadı." }
         val text = buildString {
             keys.forEach { key ->
-                append(key.host).append(' ').append(key.type).append(' ').append(key.key).append('\\n')
+                append(key.host).append(' ').append(key.type).append(' ').append(key.key).append('\n')
             }
         }
         check(text.isNotBlank()) { "SSH sunucu parmak izi boş." }
