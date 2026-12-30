@@ -325,10 +325,42 @@ class TerminalActivity : ComponentActivity(), SshConnectionManager.SshCallback {
                     Toast.makeText(this@TerminalActivity, "Terminal henüz hazır değil.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                val bytes = text.toByteArray(Charsets.UTF_8)
-                session.write(bytes, 0, bytes.size)
-                terminalView.requestFocus()
-                Toast.makeText(this@TerminalActivity, "Panodaki metin terminale yapıştırıldı.", Toast.LENGTH_SHORT).show()
+                if (!session.isRunning) {
+                    Toast.makeText(this@TerminalActivity, "Terminal işlemi durmuş. Önce TEKRAR ile yeniden bağlan.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+
+                // TerminalSession's PTY queue is only 4 KiB. Large clipboard writes
+                // can block the UI while the queue drains; stream bounded chunks
+                // from a worker and stop cleanly if the PTY process exits.
+                val bytes = text.replace("\\r\\n", "\\n").toByteArray(Charsets.UTF_8)
+                appendDiagnostic("[PTY] Pano metni aktarılıyor (${bytes.size} bayt)")
+                Thread({
+                    try {
+                        var offset = 0
+                        val chunkSize = 512
+                        while (offset < bytes.size && session.isRunning && !tearingDown) {
+                            val count = minOf(chunkSize, bytes.size - offset)
+                            session.write(bytes, offset, count)
+                            offset += count
+                            if (offset < bytes.size) Thread.sleep(8)
+                        }
+                        runOnUiThread {
+                            if (session.isRunning && offset == bytes.size) {
+                                appendDiagnostic("[PTY] Pano aktarımı tamamlandı")
+                                terminalView.requestFocus()
+                                Toast.makeText(this@TerminalActivity, "Panodaki metin terminale yapıştırıldı.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                appendDiagnostic("[PTY] Pano aktarımı durdu: terminal işlemi sona erdi")
+                                Toast.makeText(this@TerminalActivity, "Terminal işlemi durdu; TEKRAR ile yeniden bağlan.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            appendDiagnostic("[PTY] Pano aktarım hatası: ${e.message ?: e.javaClass.simpleName}")
+                        }
+                    }
+                }, "clipboard-paste").apply { isDaemon = true; start() }
             }
         }
         val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
