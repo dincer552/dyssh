@@ -176,9 +176,10 @@ class SshConnectionManager(context: Context) {
             "35.208.151.239 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDzizVJ4zfFeAABAsMkT3kE04v5l4zAeIrtTFfp4uG91VwWsG8jVPKO4pd36/9Zf+9xpN/7M2zYYDwKtjS9wxUM= root@teamtophone-relay-1",
             "35.208.151.239 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCso1EXlLQ6aLrFAlCW89sC/dX7WijgMiHeoeis8KtaQXq8b1DpgbHGyUr6XTWJoTQamo82r8gs/Vyn5Xzjx2M7O9du5o8C9DnSiX8q92sntxz2tjKqw/8GvSceHn5vDgi+SkW7MVhsf/w2Cs3/WSwhcR0i4eC9O1lL1hdagml6FfT5ew1qIsRDHYDTmLFj9N7v3GLd44Qs6dcv1DmFpiSx80zcNzrQPlmyvb8NVk/oVa7cPfch9F5okSb0Wldn3XPrCdH8/Pt6FsqprcdE00HmOpZP+QniRQkQiuOhxyPcGTmZJwkJdUAN4RPqvlHTFK3+FX1ZB9eQDjtD8OgnChTxkr3xuFkJB5iYir41msH0SuBgJF7AApj5ViU+wvc+iaZZBmhM36xkEQ3WCCe8/bBmGfAVMaI6s0Efx2Ubnan7RzgD2EFKzMV0nzEJ3HMIhbkA+tClrnPECmI2X84MfS9SPwzB4WEjluiwr5Gl5IkaebLmoUIr4SImDU0/6MAgWyM= root@teamtophone-relay-1"
         )
-        val updatedText = (preservedLines.filter { it.isNotBlank() }.joinToString("\\n").let {
-            if (it.isBlank()) "" else it + "\\n"
-        }) + pinnedKeys.joinToString("\\n", postfix = "\\n")
+        val newline = 10.toChar().toString()
+        val preservedText = preservedLines.filter { it.isNotBlank() }.joinToString(newline)
+        val updatedText = (if (preservedText.isBlank()) "" else preservedText + newline) +
+            pinnedKeys.joinToString(newline, postfix = newline)
         val updated = updatedText.toByteArray(Charsets.US_ASCII)
         check(secureStorage.storeKnownHosts(updated)) {
             "Google Cloud VM host key güvenli olarak kaydedilemedi."
