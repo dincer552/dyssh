@@ -164,19 +164,21 @@ class SshConnectionManager(context: Context) {
         if (profile.host != "35.208.151.239" || profile.port != 22) return stored
 
         val current = stored?.toString(Charsets.US_ASCII).orEmpty()
-        val alreadyHasHost = current.lineSequence().any { line ->
+        // Remove only entries for this exact host: this IP was independently re-verified
+        // through the authenticated Google Cloud control plane and may have a stale old pin.
+        val preservedLines = current.lineSequence().filter { line ->
             val fields = line.trim().split(Regex("\\s+"))
-            fields.size >= 3 && fields[0] == "35.208.151.239"
-        }
-        if (alreadyHasHost) return stored
+            fields.size < 3 || (fields[0] != "35.208.151.239" && fields[0] != "[35.208.151.239]:22")
+        }.toList()
 
         val pinnedKeys = listOf(
             "35.208.151.239 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICU/1nIGAln0U4XwIf8yYXJ7MV4OmeFpkSb1wgGpRxoC root@teamtophone-relay-1",
             "35.208.151.239 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDzizVJ4zfFeAABAsMkT3kE04v5l4zAeIrtTFfp4uG91VwWsG8jVPKO4pd36/9Zf+9xpN/7M2zYYDwKtjS9wxUM= root@teamtophone-relay-1",
             "35.208.151.239 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCso1EXlLQ6aLrFAlCW89sC/dX7WijgMiHeoeis8KtaQXq8b1DpgbHGyUr6XTWJoTQamo82r8gs/Vyn5Xzjx2M7O9du5o8C9DnSiX8q92sntxz2tjKqw/8GvSceHn5vDgi+SkW7MVhsf/w2Cs3/WSwhcR0i4eC9O1lL1hdagml6FfT5ew1qIsRDHYDTmLFj9N7v3GLd44Qs6dcv1DmFpiSx80zcNzrQPlmyvb8NVk/oVa7cPfch9F5okSb0Wldn3XPrCdH8/Pt6FsqprcdE00HmOpZP+QniRQkQiuOhxyPcGTmZJwkJdUAN4RPqvlHTFK3+FX1ZB9eQDjtD8OgnChTxkr3xuFkJB5iYir41msH0SuBgJF7AApj5ViU+wvc+iaZZBmhM36xkEQ3WCCe8/bBmGfAVMaI6s0Efx2Ubnan7RzgD2EFKzMV0nzEJ3HMIhbkA+tClrnPECmI2X84MfS9SPwzB4WEjluiwr5Gl5IkaebLmoUIr4SImDU0/6MAgWyM= root@teamtophone-relay-1"
         )
-        val updatedText = (if (current.isBlank()) "" else current.trimEnd() + "\\n") +
-            pinnedKeys.joinToString("\\n", postfix = "\\n")
+        val updatedText = (preservedLines.filter { it.isNotBlank() }.joinToString("\\n").let {
+            if (it.isBlank()) "" else it + "\\n"
+        }) + pinnedKeys.joinToString("\\n", postfix = "\\n")
         val updated = updatedText.toByteArray(Charsets.US_ASCII)
         check(secureStorage.storeKnownHosts(updated)) {
             "Google Cloud VM host key güvenli olarak kaydedilemedi."
