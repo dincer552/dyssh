@@ -91,7 +91,7 @@ class SshConnectionManager(context: Context) {
 
                 // Strict verification: first-use keys are confirmed by the user and saved;
                 // previously saved keys must match exactly. Never auto-accept a changed key.
-                sshSession.setConfig("StrictHostKeyChecking", if (knownHosts.isNullOrEmpty()) "ask" else "yes")
+                sshSession.setConfig("StrictHostKeyChecking", if (knownHosts == null || knownHosts.isEmpty()) "ask" else "yes")
                 sshSession.setConfig("HashKnownHosts", "no")
                 sshSession.setUserInfo(object : UserInfo {
                     override fun getPassphrase(): String? = null
