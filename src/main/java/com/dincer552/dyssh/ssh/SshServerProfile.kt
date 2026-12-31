@@ -53,22 +53,36 @@ class SshServerProfileStore(context: Context) {
         prefs.edit().putBoolean("legacy_migration_complete", true).apply()
     }
 
-    /** Adds the known Google Cloud relay profile once, while preserving every existing server profile. */
+    /** Adds or migrates the Google Cloud relay profile to the IPv4-free Cloudflare Access route. */
     @Synchronized
     fun ensureGoogleCloudProfile(): Boolean {
         val profileId = "5d89bfe6-9d5f-4e2e-9984-1d5be08b4401"
-        if (all().any { it.id == profileId }) return true
-        if (all().any { it.host == "35.208.151.239" && it.port == 22 }) return true
+        val profiles = all()
+        // Keep the profile ID so an already-imported private key remains attached to it.
+        val existing = profiles.firstOrNull { it.id == profileId }
+            ?: profiles.firstOrNull { it.host == "35.208.151.239" && it.port == 22 }
+        if (existing != null) {
+            val updated = existing.copy(
+                name = "Google Cloud VM",
+                host = "gcp-ssh.dinceryuk.com",
+                port = 22,
+                username = "dinceryuksek_gmail_com",
+                description = "TeamToPhone relay • us-central1-a • Cloudflare Access üzerinden güvenli SSH",
+                useCloudflareAccess = true
+            )
+            return if (updated == existing) true else save(updated)
+        }
+
         return save(
             SshServerProfile(
                 id = profileId,
                 name = "Google Cloud VM",
-                host = "35.208.151.239",
+                host = "gcp-ssh.dinceryuk.com",
                 port = 22,
                 username = "dinceryuksek_gmail_com",
                 authenticationMethod = AuthenticationMethod.PRIVATE_KEY,
-                description = "TeamToPhone relay • us-central1-a • ANAHTAR ile telefona özel SSH anahtarını seçin.",
-                useCloudflareAccess = false
+                description = "TeamToPhone relay • us-central1-a • Cloudflare Access üzerinden güvenli SSH",
+                useCloudflareAccess = true
             )
         )
     }
