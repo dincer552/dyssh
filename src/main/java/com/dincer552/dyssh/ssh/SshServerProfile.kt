@@ -64,7 +64,7 @@ class SshServerProfileStore(context: Context) {
         if (existing != null) {
             val updated = existing.copy(
                 name = "Google Cloud VM",
-                host = "gcp-ssh.dinceryuk.com",
+                host = "gcp-ssh.dinceryuksek.com",
                 port = 22,
                 username = "dinceryuksek_gmail_com",
                 description = "TeamToPhone relay • us-central1-a • Cloudflare Access üzerinden güvenli SSH",
@@ -77,7 +77,7 @@ class SshServerProfileStore(context: Context) {
             SshServerProfile(
                 id = profileId,
                 name = "Google Cloud VM",
-                host = "gcp-ssh.dinceryuk.com",
+                host = "gcp-ssh.dinceryuksek.com",
                 port = 22,
                 username = "dinceryuksek_gmail_com",
                 authenticationMethod = AuthenticationMethod.PRIVATE_KEY,
