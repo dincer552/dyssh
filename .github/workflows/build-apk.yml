@@ -223,5 +223,8 @@ jobs:
           target_commitish: main
           make_latest: true
           generate_release_notes: true
+          body: |
+            Version-Code: ${{ env.APP_VERSION_CODE }}
+            Package: com.dincer552.dyssh
           files: dist/dyssh.apk
           fail_on_unmatched_files: true
